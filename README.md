@@ -1,0 +1,202 @@
+# SwiftDispatch — Logistics & Courier Telemetry Platform
+
+SwiftDispatch is an enterprise-grade logistics, shipment booking, and real-time courier tracking platform built with a modern React 19 single-page application and a reactive Spring Boot microservices backend.
+
+---
+
+## 1. System Architecture
+
+```text
+                                       +----------------------------+
+                                       |      React Frontend        |
+                                       |  (Vite + Tailwind on :5173)|
+                                       +--------------+-------------+
+                                                      |
+                                           REST API & WebSocket
+                                                      |
+                                       +--------------v-------------+
+                                       |      API Gateway           |
+                                       |  (Spring Cloud on :8080)   |
+                                       +--------------+-------------+
+                                                      |
+         +--------------------+-----------------------+-----------------------+--------------------+
+         | (HTTP /api/auth)   | (HTTP /api/shipments) | (HTTP /api/tracking)  | (HTTP /api/notifs) | (STOMP /ws)
+         v                    v                       v                       v                    v
++-----------------+  +------------------+  +---------------------+  +--------------------+  +---------------------+
+|  Auth Service   |  | Shipment Service |  |  Tracking Service   |  |Notification Service|  | Tracking WebSocket  |
+|  (Port :8081)   |  |   (Port :8082)   |  |    (Port :8083)     |  |    (Port :8084)    |  |    (Port :8083)     |
++--------+--------+  +--------+---------+  +----------+----------+  +---------+----------+  +----------+----------+
+         |                    |                       |                       |                        |
+         |                    +-----------------------+                       |                        |
+         |                         Inter-Service Validation                   |                        |
+         v                                    v                               v                        v
++-----------------+                  +-----------------+             +-------------------+             |
+| PostgreSQL:     |                  | PostgreSQL:     |             | PostgreSQL:       |             |
+| swift_auth      |                  | swift_shipment  |             | swift_tracking    |             |
++-----------------+                  +-----------------+             +-------------------+             |
+                                                                                                       v
++---------------------------------------------------------------------------------------------------------------+
+|                                      Eureka Service Discovery (:8761)                                         |
++---------------------------------------------------------------------------------------------------------------+
+```
+
+### Microservices Catalog
+1. **`eureka-server`** (Port `8761`): Service registry and heartbeats.
+2. **`api-gateway`** (Port `8080`): Central HTTP routing, JWT claim verification, header enrichment, and unified CORS filtering.
+3. **`auth-service`** (Port `8081`): User registration, BCrypt authentication, role-based JWT issuance (`CUSTOMER`, `ADMIN`, `COURIER`).
+4. **`shipment-service`** (Port `8082`): Shipment creation, tracking number generation (`SD-xxxxx`), state transitions, and courier assignment.
+5. **`tracking-service`** (Port `8083`): Checkpoint logging, telemetry ingress authorization, and real-time STOMP WebSocket broadcasting over `/topic/tracking/{trackingNumber}`.
+6. **`notification-service`** (Port `8084`): Lifecycle notification event delivery, persistence, and read/unread filtering.
+
+---
+
+## 2. Prerequisites
+
+- **Java Development Kit:** Java 21 (Adoptium Temurin 21+ or OpenJDK 21)
+- **Maven:** Bundled via project Maven Wrapper (`mvnw` / `mvnw.cmd`) or Maven 3.9+
+- **Node.js:** Node.js v20+ (Node v24 LTS recommended) and npm v10+
+- **PostgreSQL Database:** PostgreSQL 16 or 17 (local cluster or hosted instance)
+- **Operating System:** Windows, macOS, or Linux (PowerShell examples provided below)
+
+---
+
+## 3. Environment & Database Configuration
+
+Copy the template configuration:
+```powershell
+cp .env.example .env
+```
+
+### Required Environment Variables
+Configure the following environment variables in your active shell or system:
+
+```powershell
+$env:DB_HOST = "localhost"
+$env:DB_PORT = "5432"               # Port 5432 (default) or 5433 (if custom instance)
+$env:DB_USERNAME = "postgres"
+$env:DB_PASSWORD = "your_postgres_password"
+$env:JWT_SECRET = "your_secure_random_hmac_secret_key_at_least_32_characters_long"
+$env:EUREKA_SERVER_URL = "http://localhost:8761/eureka/"
+$env:CORS_ALLOWED_ORIGINS = "http://localhost:5173"
+```
+
+### PostgreSQL Database Provisioning
+Ensure the four application databases exist on your PostgreSQL server:
+```sql
+CREATE DATABASE swift_auth;
+CREATE DATABASE swift_shipment;
+CREATE DATABASE swift_tracking;
+CREATE DATABASE swift_notification;
+```
+
+---
+
+## 4. Application Startup Order
+
+The services must be started in the following order:
+
+### Step 1: Start Eureka Server
+```powershell
+cd backend/eureka-server
+.\mvnw.cmd spring-boot:run
+```
+*Wait for Eureka dashboard at `http://localhost:8761` to report `UP`.*
+
+### Step 2: Start Core Services (in separate terminal windows)
+```powershell
+# Auth Service (:8081)
+cd backend/auth-service
+.\mvnw.cmd spring-boot:run
+
+# Shipment Service (:8082)
+cd backend/shipment-service
+.\mvnw.cmd spring-boot:run
+
+# Tracking Service (:8083)
+cd backend/tracking-service
+.\mvnw.cmd spring-boot:run
+
+# Notification Service (:8084)
+cd backend/notification-service
+.\mvnw.cmd spring-boot:run
+```
+
+### Step 3: Start API Gateway
+```powershell
+cd backend/api-gateway
+.\mvnw.cmd spring-boot:run
+```
+*API Gateway starts on `http://localhost:8080`.*
+
+### Step 4: Start Frontend Single Page Application
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+*Access the application at `http://localhost:5173`.*
+
+---
+
+## 5. Verification & Testing
+
+### Backend Unit & Integration Tests (91 Tests)
+Run tests for all microservices from the project root:
+```powershell
+cd backend/eureka-server; .\mvnw.cmd test; cd ../..
+cd backend/auth-service; .\mvnw.cmd test; cd ../..
+cd backend/shipment-service; .\mvnw.cmd test; cd ../..
+cd backend/tracking-service; .\mvnw.cmd test; cd ../..
+cd backend/notification-service; .\mvnw.cmd test; cd ../..
+cd backend/api-gateway; .\mvnw.cmd test; cd ../..
+```
+
+### Frontend Tests & Production Build
+```powershell
+cd frontend
+
+# Run unit and contract tests
+npm test -- --run
+
+# Run TypeScript type check and production Vite bundle
+npm run build
+```
+
+### Playwright Browser Automation & Visual QA Harness (30 Tests)
+With the application stack running:
+```powershell
+cd frontend
+
+# Run Playwright tests headlessly across Desktop and Mobile Chrome
+npm run test:e2e
+
+# View interactive HTML report with failure traces and screenshots
+npm run test:e2e:report
+
+# Run tests in visible headed browser
+npx playwright test --headed
+```
+
+---
+
+## 6. Endpoints Reference
+
+| Service | Port | Endpoint Pattern | Description |
+| :--- | :---: | :--- | :--- |
+| **API Gateway** | `8080` | `http://localhost:8080/api/*` | Single entry point for all frontend requests |
+| **Eureka Registry** | `8761` | `http://localhost:8761` | Web dashboard & instance status |
+| **Auth API** | `8080` | `/api/auth/register`, `/api/auth/login` | User registration & authentication |
+| **Shipments API** | `8080` | `/api/shipments`, `/api/shipments/{id}/assign` | Booking, lifecycle & assignments |
+| **Public Tracking** | `8080` | `/api/tracking/{trackingNumber}` | Public checkpoint and status query |
+| **Telemetry Ingress**| `8080` | `/api/tracking/update` | Courier authorized GPS coordinates update |
+| **WebSocket / STOMP**| `8080` | `ws://localhost:8080/ws/tracking` | Live telemetry broadcast subscription |
+| **Notifications** | `8080` | `/api/notifications`, `/api/notifications/{id}/read` | Alerts and messages |
+
+---
+
+## 7. Known Limitations & Unresolved Issues
+
+1. **Ephemeral Local Storage Fallback**: The frontend preserves demo user state in `localStorage` for quick developer access. In production, demo accounts should be disabled or restricted behind feature flags.
+2. **PostgreSQL Schema Migrations**: Schemas are currently managed via Hibernate `ddl-auto: update`. In enterprise staging/production deployments, Flyway or Liquibase migrations should be incorporated.
+3. **Containerization**: Microservices currently run as standard local Java JARs/Spring Boot processes. Docker Compose orchestration is recommended for unified containerized deployments.
+4. **Third-Party Map Tiles**: The Leaflet map uses OpenStreetMap public tile servers (`https://{s}.tile.openstreetmap.org`). In production deployments, an API-keyed tile provider (e.g., Mapbox, Google Maps, or self-hosted tile server) should be used.

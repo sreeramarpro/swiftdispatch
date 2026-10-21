@@ -1,0 +1,70 @@
+# ==============================================================================
+# SwiftDispatch — Unified Project .gitignore
+# ==============================================================================
+
+# Node / Frontend dependencies & build outputs
+node_modules/
+frontend/node_modules/
+dist/
+frontend/dist/
+.vite/
+frontend/.vite/
+*.tsbuildinfo
+
+# Maven / Java build artifacts
+target/
+**/target/
+*.class
+*.jar
+*.war
+*.ear
+
+# Environment & Credentials (NEVER commit secrets)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.p12
+
+# PostgreSQL Local Data Clusters
+.swiftdispatch_pgdata/
+*.pgdata
+*.sql.dump
+
+# Logs & Runtime Diagnostics
+*.log
+logs/
+**/logs/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Playwright & Browser QA Test Artifacts
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/playwright/.cache/
+# Keep baseline screenshots in frontend/screenshots/ if desired, ignore ephemeral ones
+# screenshots/
+
+# IDE & Editor Configuration
+.idea/
+*.iml
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.metadata/
+.project
+.classpath
+.settings/
+
+# OS-generated files
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
