@@ -72,7 +72,7 @@ Configure the following environment variables in your active shell or system:
 
 ```powershell
 $env:DB_HOST = "localhost"
-$env:DB_PORT = "5432"               # Port 5432 (default) or 5433 (if custom instance)
+$env:DB_PORT = "5433"               # Port 5433 (isolated cluster) or 5432 (default service)
 $env:DB_USERNAME = "postgres"
 $env:DB_PASSWORD = "your_postgres_password"
 $env:JWT_SECRET = "your_secure_random_hmac_secret_key_at_least_32_characters_long"
@@ -80,7 +80,20 @@ $env:EUREKA_SERVER_URL = "http://localhost:8761/eureka/"
 $env:CORS_ALLOWED_ORIGINS = "http://localhost:5173"
 ```
 
+To configure database credentials safely in Windows PowerShell without echoing secrets:
+```powershell
+[System.Environment]::SetEnvironmentVariable("DB_PORT", "5433", "User")
+[System.Environment]::SetEnvironmentVariable("DB_USERNAME", "postgres", "User")
+$p = Read-Host "Enter DB Password" -AsSecureString
+[System.Environment]::SetEnvironmentVariable("DB_PASSWORD", [System.Runtime.InteropServices.Marshal]::PtrToStringAuto([System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($p)), "User")
+```
+
 ### PostgreSQL Database Provisioning
+If using the isolated local cluster, start PostgreSQL on port 5433:
+```powershell
+& "C:\Program Files\PostgreSQL\17\bin\postgres.exe" -D "C:\Users\ayith\.swiftdispatch_pgdata" -p 5433
+```
+
 Ensure the four application databases exist on your PostgreSQL server:
 ```sql
 CREATE DATABASE swift_auth;
@@ -93,43 +106,57 @@ CREATE DATABASE swift_notification;
 
 ## 4. Application Startup Order
 
-The services must be started in the following order:
+The services must be started in the following order. In each terminal session, ensure environment variables from the User scope are loaded into `$env:` before invoking the Maven wrapper:
+
+```powershell
+$env:DB_PORT = "5433"
+$env:DB_USERNAME = "postgres"
+$env:DB_PASSWORD = [System.Environment]::GetEnvironmentVariable("DB_PASSWORD", "User")
+$env:JWT_SECRET = [System.Environment]::GetEnvironmentVariable("JWT_SECRET", "User")
+```
 
 ### Step 1: Start Eureka Server
 ```powershell
 cd backend/eureka-server
 .\mvnw.cmd spring-boot:run
 ```
-*Wait for Eureka dashboard at `http://localhost:8761` to report `UP`.*
+*Wait for Eureka dashboard at `http://localhost:8761` to report `UP` (approximately 5-10 seconds).*
 
-### Step 2: Start Core Services (in separate terminal windows)
+### Step 2: Start Core Domain Services (in separate terminal windows)
 ```powershell
-# Auth Service (:8081)
+# Terminal 1: Auth Service (:8081)
 cd backend/auth-service
+$env:DB_PORT="5433"; $env:DB_USERNAME="postgres"; $env:DB_PASSWORD=[System.Environment]::GetEnvironmentVariable("DB_PASSWORD","User"); $env:JWT_SECRET=[System.Environment]::GetEnvironmentVariable("JWT_SECRET","User")
 .\mvnw.cmd spring-boot:run
 
-# Shipment Service (:8082)
+# Terminal 2: Shipment Service (:8082)
 cd backend/shipment-service
+$env:DB_PORT="5433"; $env:DB_USERNAME="postgres"; $env:DB_PASSWORD=[System.Environment]::GetEnvironmentVariable("DB_PASSWORD","User"); $env:JWT_SECRET=[System.Environment]::GetEnvironmentVariable("JWT_SECRET","User")
 .\mvnw.cmd spring-boot:run
 
-# Tracking Service (:8083)
+# Terminal 3: Tracking Service (:8083)
 cd backend/tracking-service
+$env:DB_PORT="5433"; $env:DB_USERNAME="postgres"; $env:DB_PASSWORD=[System.Environment]::GetEnvironmentVariable("DB_PASSWORD","User"); $env:JWT_SECRET=[System.Environment]::GetEnvironmentVariable("JWT_SECRET","User")
 .\mvnw.cmd spring-boot:run
 
-# Notification Service (:8084)
+# Terminal 4: Notification Service (:8084)
 cd backend/notification-service
+$env:DB_PORT="5433"; $env:DB_USERNAME="postgres"; $env:DB_PASSWORD=[System.Environment]::GetEnvironmentVariable("DB_PASSWORD","User"); $env:JWT_SECRET=[System.Environment]::GetEnvironmentVariable("JWT_SECRET","User")
 .\mvnw.cmd spring-boot:run
 ```
 
 ### Step 3: Start API Gateway
 ```powershell
+# Terminal 5: API Gateway (:8080)
 cd backend/api-gateway
+$env:JWT_SECRET = [System.Environment]::GetEnvironmentVariable("JWT_SECRET", "User")
 .\mvnw.cmd spring-boot:run
 ```
-*API Gateway starts on `http://localhost:8080`.*
+*API Gateway starts on `http://localhost:8080`. Note: Allow 15-30 seconds after all services start for initial Eureka registry sync and client heartbeat propagation before initiating inter-service API traffic.*
 
 ### Step 4: Start Frontend Single Page Application
 ```powershell
+# Terminal 6: Frontend (:5173)
 cd frontend
 npm install
 npm run dev

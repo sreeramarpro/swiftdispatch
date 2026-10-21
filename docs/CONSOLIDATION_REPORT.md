@@ -186,7 +186,11 @@ $p = Read-Host "Enter DB Password" -AsSecureString
 
 ### 2. Start PostgreSQL (Port 5433)
 ```powershell
+# Option A: In an interactive PowerShell session
 & "C:\Program Files\PostgreSQL\17\bin\pg_ctl.exe" start -D "C:\Users\ayith\.swiftdispatch_pgdata" -l "C:\Users\ayith\.swiftdispatch_pgdata\pg.log"
+
+# Option B: As a persistent foreground/daemon process
+& "C:\Program Files\PostgreSQL\17\bin\postgres.exe" -D "C:\Users\ayith\.swiftdispatch_pgdata" -p 5433
 ```
 
 ### 3. Start Backend Services in Order
@@ -221,6 +225,7 @@ cd C:\Users\ayith\Documents\SwiftDispatch\backend\api-gateway
 $env:JWT_SECRET=[System.Environment]::GetEnvironmentVariable("JWT_SECRET","User")
 .\mvnw.cmd spring-boot:run
 ```
+*Note: Allow 15-30 seconds after starting all services for Eureka service registration and client heartbeat cache propagation before executing inter-service requests.*
 
 ### 4. Start Frontend Development Server
 ```powershell
