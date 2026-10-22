@@ -99,9 +99,14 @@ To start the isolated cluster for interactive development:
 & "C:\Program Files\PostgreSQL\17\bin\postgres.exe" -D "C:\Users\ayith\.swiftdispatch_pgdata" -p 5433
 ```
 
-To run the isolated cluster in the background (surviving terminal closures):
+To run the isolated cluster in the background (surviving terminal and session closures):
 ```powershell
-Start-Process -FilePath "C:\Program Files\PostgreSQL\17\bin\postgres.exe" -ArgumentList '-D "C:\Users\ayith\.swiftdispatch_pgdata" -p 5433' -WindowStyle Hidden
+# Detached background process via WMI (completely decoupled from invoking shell/job object):
+$cmd = '"C:\Program Files\PostgreSQL\17\bin\postgres.exe" -D "C:\Users\ayith\.swiftdispatch_pgdata" -p 5433'
+Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{CommandLine = $cmd}
+
+# Alternative using PostgreSQL pg_ctl utility:
+& "C:\Program Files\PostgreSQL\17\bin\pg_ctl.exe" -D "C:\Users\ayith\.swiftdispatch_pgdata" -l "C:\Users\ayith\.swiftdispatch_pgdata\server.log" -o "-p 5433" start
 ```
 
 Ensure the four application databases exist on your PostgreSQL server:

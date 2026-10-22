@@ -49,7 +49,7 @@ class DataInitializerTest {
     @Test
     @DisplayName("Should securely provision administrator when no admin exists and secret password is provided")
     void shouldProvisionAdminWhenNoAdminExistsAndPasswordProvided() {
-        String rawPassword = "CustomSecretAdminPassword123!";
+        String rawPassword = "UnitTestSecretPassword#456";
         String encodedHash = "$2a$10$encodedSecureHashValue";
 
         dataInitializer.setBootstrapConfig("admin@swiftdispatch.com", rawPassword);

@@ -37,26 +37,59 @@ async function request(path, options = {}) {
     return { status: res.status, ok: res.ok, data };
 }
 
-async function waitForEurekaReadiness(expectedServices = ['API-GATEWAY', 'AUTH-SERVICE', 'SHIPMENT-SERVICE', 'TRACKING-SERVICE', 'NOTIFICATION-SERVICE'], timeoutMs = 60000) {
+export function getServiceStatusMap(data) {
+    const rawApps = data?.applications?.application;
+    const appList = Array.isArray(rawApps) ? rawApps : (rawApps ? [rawApps] : []);
+    const statusMap = new Map();
+
+    for (const app of appList) {
+        const name = (app?.name || '').toUpperCase();
+        const rawInstances = app?.instance;
+        const instances = Array.isArray(rawInstances) ? rawInstances : (rawInstances ? [rawInstances] : []);
+        const upCount = instances.filter(i => (i?.status || '').toUpperCase() === 'UP').length;
+        statusMap.set(name, { total: instances.length, up: upCount });
+    }
+    return statusMap;
+}
+
+export async function waitForEurekaReadiness(
+    expectedServices = ['API-GATEWAY', 'AUTH-SERVICE', 'SHIPMENT-SERVICE', 'TRACKING-SERVICE', 'NOTIFICATION-SERVICE'],
+    timeoutMs = 60000,
+    eurekaUrl = 'http://localhost:8761/eureka/apps'
+) {
     console.log('--- Step 0: Service Discovery & Route Readiness Check ---');
-    console.log(`Polling Eureka at http://localhost:8761/eureka/apps for: [${expectedServices.join(', ')}]`);
+    console.log(`Polling Eureka at ${eurekaUrl} for: [${expectedServices.join(', ')}]`);
     const start = Date.now();
     let eurekaReady = false;
+    let lastEurekaMissing = [...expectedServices];
+    let lastRouteError = 'No routes probed yet';
 
     while (Date.now() - start < timeoutMs) {
         try {
             if (!eurekaReady) {
-                const res = await fetch('http://localhost:8761/eureka/apps', {
+                const res = await fetch(eurekaUrl, {
                     headers: { Accept: 'application/json' }
                 });
                 if (res.ok) {
                     const data = await res.json();
-                    const appList = data?.applications?.application || [];
-                    const registeredNames = appList.map(a => (a.name || '').toUpperCase());
-                    eurekaReady = expectedServices.every(s => registeredNames.includes(s));
-                    if (eurekaReady) {
-                        console.log(`  [OK] All ${expectedServices.length} required services registered with Eureka.`);
+                    const statusMap = getServiceStatusMap(data);
+
+                    const notUp = [];
+                    for (const s of expectedServices) {
+                        const entry = statusMap.get(s.toUpperCase());
+                        if (!entry || entry.up === 0) {
+                            notUp.push(`${s} (UP: ${entry ? entry.up : 0})`);
+                        }
                     }
+
+                    if (notUp.length === 0) {
+                        eurekaReady = true;
+                        console.log(`  [OK] All ${expectedServices.length} required services have at least one instance with status 'UP'.`);
+                    } else {
+                        lastEurekaMissing = notUp;
+                    }
+                } else {
+                    lastEurekaMissing = [`Eureka returned HTTP ${res.status}`];
                 }
             }
 
@@ -72,6 +105,10 @@ async function waitForEurekaReadiness(expectedServices = ['API-GATEWAY', 'AUTH-S
                                     authProbe.data?.error === 'Unauthorized' &&
                                     authProbe.data?.message === 'Invalid email or password';
 
+                if (!isAuthReady) {
+                    lastRouteError = `auth-service probe returned status ${authProbe.status} (expected 401 Unauthorized with standard error payload)`;
+                }
+
                 // Non-mutating readiness probe to tracking-service via Gateway
                 const trackingProbe = await request('/tracking/SD-READINESS-PROBE', { method: 'GET' });
                 // tracking-service returns 200 OK with default summary { trackingNumber: 'SD-READINESS-PROBE', status: 'Processing' }
@@ -79,18 +116,26 @@ async function waitForEurekaReadiness(expectedServices = ['API-GATEWAY', 'AUTH-S
                                         trackingProbe.data?.trackingNumber === 'SD-READINESS-PROBE' &&
                                         trackingProbe.data?.status === 'Processing';
 
+                if (!isTrackingReady) {
+                    lastRouteError = `tracking-service probe returned status ${trackingProbe.status} (expected 200 OK with default summary)`;
+                }
+
                 if (isAuthReady && isTrackingReady) {
                     console.log(`  [OK] Gateway routes verified functional (auth-service: 401, tracking-service: 200) after ${Date.now() - start}ms.\n`);
                     return;
                 }
             }
-        } catch {
-            // Services or Gateway routes still warming up
+        } catch (err) {
+            lastRouteError = err?.message || String(err);
         }
-        await new Promise(r => setTimeout(r, 2000));
+        await new Promise(r => setTimeout(r, Math.min(2000, Math.max(100, timeoutMs - (Date.now() - start)))));
     }
 
-    throw new Error(`Readiness check timed out after ${timeoutMs}ms: Gateway routes did not become operational.`);
+    if (!eurekaReady) {
+        throw new Error(`Readiness check timed out after ${timeoutMs}ms: The following Eureka services were missing or had no 'UP' instances: [${lastEurekaMissing.join(', ')}].`);
+    } else {
+        throw new Error(`Readiness check timed out after ${timeoutMs}ms: Gateway routes failed verification. Last route failure: ${lastRouteError}`);
+    }
 }
 
 async function run() {
@@ -449,7 +494,17 @@ async function run() {
     })}`);
 }
 
-run().catch(err => {
-    console.error('\nSMOKE TEST FAILED:', err);
-    process.exit(1);
-});
+export { run };
+
+// If run directly from command line, execute run()
+const isDirectExecution = process.argv[1] && (
+    process.argv[1].endsWith('e2e_smoke_test.mjs') ||
+    process.argv[1].endsWith('e2e_smoke_test')
+);
+
+if (isDirectExecution) {
+    run().catch(err => {
+        console.error('\nSMOKE TEST FAILED:', err);
+        process.exit(1);
+    });
+}
