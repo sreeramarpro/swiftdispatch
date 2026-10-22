@@ -1,11 +1,14 @@
 package com.swiftdispatch.auth.controller;
 
+import java.util.Date;
+
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -14,13 +17,18 @@ import org.springframework.web.context.WebApplicationContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdispatch.auth.dto.LoginRequest;
 import com.swiftdispatch.auth.dto.RegisterRequest;
+import com.swiftdispatch.auth.entity.User;
+import com.swiftdispatch.auth.repository.UserRepository;
+import com.swiftdispatch.auth.security.JwtUtil;
+
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.security.Keys;
+import java.nio.charset.StandardCharsets;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-import com.swiftdispatch.auth.security.JwtUtil;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -32,6 +40,12 @@ class AuthControllerTest {
     @Autowired
     private JwtUtil jwtUtil;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private PasswordEncoder passwordEncoder;
+
     private MockMvc mockMvc;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -39,6 +53,16 @@ class AuthControllerTest {
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).build();
+        userRepository.deleteAll();
+    }
+
+    private User createDatabaseUser(String email, String role) {
+        User user = new User();
+        user.setName("Test User " + role);
+        user.setEmail(email.toLowerCase().trim());
+        user.setPassword(passwordEncoder.encode("TestSecret123!"));
+        user.setRole(role);
+        return userRepository.save(user);
     }
 
     @Test
@@ -59,6 +83,24 @@ class AuthControllerTest {
                 .andExpect(jsonPath("$.id").isNumber())
                 .andExpect(jsonPath("$.email").value("alice@example.com"))
                 .andExpect(jsonPath("$.name").value("Alice Smith"))
+                .andExpect(jsonPath("$.role").value("CUSTOMER"));
+    }
+
+    @Test
+    @DisplayName("Public registration without role field must always produce a CUSTOMER account")
+    void shouldProduceCustomerWhenRoleIsOmitted() throws Exception {
+        RegisterRequest request = new RegisterRequest(
+                "Public Customer",
+                "public.cust@example.com",
+                "SecurePass123!",
+                null,
+                null // role omitted
+        );
+
+        mockMvc.perform(post("/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role").value("CUSTOMER"));
     }
 
@@ -170,12 +212,33 @@ class AuthControllerTest {
     }
 
     @Test
-    @DisplayName("Security: Authenticated administrator can provision users with privileged roles")
+    @DisplayName("Security: Unauthenticated public registration with COURIER role must be rejected with 403 Forbidden")
+    void shouldRejectPublicRegistrationWithPrivilegedCourierRole() throws Exception {
+        RegisterRequest request = new RegisterRequest(
+                "Attacker Courier",
+                "attacker.courier@example.com",
+                "AttackPass123!",
+                "+91 9999999999",
+                "COURIER"
+        );
+
+        mockMvc.perform(post("/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.error").value("Forbidden"))
+                .andExpect(jsonPath("$.message").value(containsString("Self-assignment of privileged role 'COURIER' is prohibited")));
+    }
+
+    @Test
+    @DisplayName("Security: Active registered administrator can provision privileged users")
     void shouldAllowAdminRegistrationByAuthenticatedAdmin() throws Exception {
-        String adminToken = jwtUtil.generateToken(999L, "system.admin@swiftdispatch.com", "ADMIN");
+        User admin = createDatabaseUser("active.admin@swiftdispatch.com", "ADMIN");
+        String adminToken = jwtUtil.generateToken(admin.getId(), admin.getEmail(), "ADMIN");
 
         RegisterRequest request = new RegisterRequest(
-                "Authorized Admin",
+                "New Privileged Admin",
                 "new.admin@example.com",
                 "AdminSecure123!",
                 "+91 8888888888",
@@ -189,5 +252,143 @@ class AuthControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role").value("ADMIN"))
                 .andExpect(jsonPath("$.email").value("new.admin@example.com"));
+    }
+
+    @Test
+    @DisplayName("Security: Reject privileged registration when administrator account was deleted from database")
+    void shouldRejectPrivilegedRegistrationWhenAdminAccountDeleted() throws Exception {
+        User admin = createDatabaseUser("deleted.admin@swiftdispatch.com", "ADMIN");
+        String adminToken = jwtUtil.generateToken(admin.getId(), admin.getEmail(), "ADMIN");
+
+        // Admin account deleted from database
+        userRepository.delete(admin);
+
+        RegisterRequest request = new RegisterRequest(
+                "New Admin",
+                "target.admin@example.com",
+                "AdminSecure123!",
+                null,
+                "ADMIN"
+        );
+
+        mockMvc.perform(post("/auth/register")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(containsString("no longer exists in the system")));
+    }
+
+    @Test
+    @DisplayName("Security: Reject privileged registration when administrator account was demoted to CUSTOMER")
+    void shouldRejectPrivilegedRegistrationWhenAdminAccountDemoted() throws Exception {
+        User admin = createDatabaseUser("demoted.admin@swiftdispatch.com", "ADMIN");
+        String adminToken = jwtUtil.generateToken(admin.getId(), admin.getEmail(), "ADMIN");
+
+        // Admin demoted to CUSTOMER
+        admin.setRole("CUSTOMER");
+        userRepository.save(admin);
+
+        RegisterRequest request = new RegisterRequest(
+                "New Admin",
+                "target.admin2@example.com",
+                "AdminSecure123!",
+                null,
+                "ADMIN"
+        );
+
+        mockMvc.perform(post("/auth/register")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(containsString("has been demoted or deactivated")));
+    }
+
+    @Test
+    @DisplayName("Security: Reject privileged registration when token has expired")
+    void shouldRejectPrivilegedRegistrationWithExpiredToken() throws Exception {
+        User admin = createDatabaseUser("expired.admin@swiftdispatch.com", "ADMIN");
+
+        // Manually craft expired token
+        Date now = new Date();
+        Date past = new Date(now.getTime() - 100000);
+        String secret = "TestSecretKeyForJwtAuthenticationMustBeAtLeast256BitsLong1234567890";
+        var key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+        String expiredToken = Jwts.builder()
+                .subject(admin.getEmail())
+                .issuedAt(new Date(past.getTime() - 100000))
+                .expiration(past)
+                .claim("userId", admin.getId())
+                .claim("role", "ADMIN")
+                .signWith(key)
+                .compact();
+
+        RegisterRequest request = new RegisterRequest(
+                "New Admin",
+                "target.expired@example.com",
+                "AdminSecure123!",
+                null,
+                "ADMIN"
+        );
+
+        mockMvc.perform(post("/auth/register")
+                        .header("Authorization", "Bearer " + expiredToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(containsString("Invalid, expired, or malformed authentication token")));
+    }
+
+    @Test
+    @DisplayName("Security: Reject privileged registration when caller token belongs to CUSTOMER")
+    void shouldRejectPrivilegedRegistrationWithNonAdminToken() throws Exception {
+        User customer = createDatabaseUser("normal.customer@swiftdispatch.com", "CUSTOMER");
+        String customerToken = jwtUtil.generateToken(customer.getId(), customer.getEmail(), "CUSTOMER");
+
+        RegisterRequest request = new RegisterRequest(
+                "Privileged Escalation",
+                "escalated@example.com",
+                "AdminSecure123!",
+                null,
+                "ADMIN"
+        );
+
+        mockMvc.perform(post("/auth/register")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(containsString("Caller token lacks administrative privileges")));
+    }
+
+    @Test
+    @DisplayName("Security: Reject privileged registration when token signature is invalid")
+    void shouldRejectPrivilegedRegistrationWithInvalidSignature() throws Exception {
+        // Sign token with a different secret
+        String differentSecret = "AnotherCompletelyDifferentSecretKeyMustBe256BitsLong123456";
+        var foreignKey = Keys.hmacShaKeyFor(differentSecret.getBytes(StandardCharsets.UTF_8));
+        String forgedToken = Jwts.builder()
+                .subject("hacker@darkweb.io")
+                .issuedAt(new Date())
+                .expiration(new Date(System.currentTimeMillis() + 3600000))
+                .claim("role", "ADMIN")
+                .signWith(foreignKey)
+                .compact();
+
+        RegisterRequest request = new RegisterRequest(
+                "Forged Admin",
+                "forged@example.com",
+                "AdminSecure123!",
+                null,
+                "ADMIN"
+        );
+
+        mockMvc.perform(post("/auth/register")
+                        .header("Authorization", "Bearer " + forgedToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(containsString("Invalid, expired, or malformed authentication token")));
     }
 }

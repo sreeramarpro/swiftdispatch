@@ -1,5 +1,6 @@
 package com.swiftdispatch.auth.service;
 
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
@@ -30,7 +31,8 @@ public class AuthService {
 	}
 
 	public UserResponse register(RegisterRequest request, String authHeader) {
-		if (userRepository.findByEmail(request.getEmail()).isPresent()) {
+		String normalizedEmail = request.getEmail() != null ? request.getEmail().trim().toLowerCase() : "";
+		if (userRepository.findByEmail(normalizedEmail).isPresent()) {
 			throw new EmailAlreadyExistsException("Email already registered: " + request.getEmail());
 		}
 
@@ -38,29 +40,14 @@ public class AuthService {
 				? request.getRole().trim().toUpperCase()
 				: "CUSTOMER";
 
-		// Privilege escalation protection: Only authenticated administrators can assign privileged roles
+		// Privilege escalation protection: Only active, verified administrators can assign privileged roles
 		if (!"CUSTOMER".equals(targetRole)) {
-			boolean isAuthorizedAdmin = false;
-			if (authHeader != null && authHeader.startsWith("Bearer ")) {
-				String token = authHeader.substring(7).trim();
-				if (jwtUtil.validateToken(token)) {
-					String callerRole = jwtUtil.extractRole(token);
-					if ("ADMIN".equalsIgnoreCase(callerRole) || "ROLE_ADMIN".equalsIgnoreCase(callerRole)) {
-						isAuthorizedAdmin = true;
-					}
-				}
-			}
-
-			if (!isAuthorizedAdmin) {
-				throw new org.springframework.security.access.AccessDeniedException(
-						"Self-assignment of privileged role '" + targetRole
-								+ "' is prohibited. Public registration is restricted to CUSTOMER accounts.");
-			}
+			validatePrivilegedRoleAssignment(authHeader, targetRole);
 		}
 
 		User user = new User();
 		user.setName(request.getName().trim());
-		user.setEmail(request.getEmail().trim().toLowerCase());
+		user.setEmail(normalizedEmail);
 		user.setPassword(passwordEncoder.encode(request.getPassword()));
 		user.setPhone(request.getPhone());
 		user.setRole(targetRole);
@@ -74,6 +61,42 @@ public class AuthService {
 				saved.getPhone(),
 				saved.getRole()
 		);
+	}
+
+	private void validatePrivilegedRoleAssignment(String authHeader, String targetRole) {
+		if (authHeader == null || !authHeader.startsWith("Bearer ")) {
+			throw new AccessDeniedException(
+					"Self-assignment of privileged role '" + targetRole
+							+ "' is prohibited. Public registration is restricted to CUSTOMER accounts.");
+		}
+
+		String token = authHeader.substring(7).trim();
+		if (!jwtUtil.validateToken(token)) {
+			throw new AccessDeniedException(
+					"Invalid, expired, or malformed authentication token provided for privileged role assignment.");
+		}
+
+		String tokenRole = jwtUtil.extractRole(token);
+		if (!"ADMIN".equalsIgnoreCase(tokenRole) && !"ROLE_ADMIN".equalsIgnoreCase(tokenRole)) {
+			throw new AccessDeniedException(
+					"Caller token lacks administrative privileges. Required role: ADMIN.");
+		}
+
+		String callerEmail = jwtUtil.extractEmail(token);
+		if (callerEmail == null || callerEmail.trim().isEmpty()) {
+			throw new AccessDeniedException(
+					"Caller identity could not be verified from token claims.");
+		}
+
+		// Current-account verification: Ensure caller account exists in the database and currently holds active ADMIN status
+		User caller = userRepository.findByEmail(callerEmail.trim().toLowerCase())
+				.orElseThrow(() -> new AccessDeniedException(
+						"Administrator account '" + callerEmail + "' no longer exists in the system."));
+
+		if (!"ADMIN".equalsIgnoreCase(caller.getRole()) && !"ROLE_ADMIN".equalsIgnoreCase(caller.getRole())) {
+			throw new AccessDeniedException(
+					"Administrator account '" + callerEmail + "' has been demoted or deactivated.");
+		}
 	}
 
 	// Preserved for legacy compatibility if called with raw User entity

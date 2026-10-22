@@ -1,6 +1,7 @@
 import { test as base, expect, Page } from "@playwright/test"
 import * as fs from "fs"
 import * as path from "path"
+import * as child_process from "child_process"
 
 export interface PageDiagnostics {
   consoleErrors: string[]
@@ -94,10 +95,36 @@ export async function createAndLoginUser(
   // Register user via backend API. Elevated roles require admin authorization.
   let headers: Record<string, string> = {}
   if (role !== "CUSTOMER") {
+    let adminPassword = process.env.BOOTSTRAP_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD
+    if (!adminPassword) {
+      try {
+        adminPassword = child_process
+          .execFileSync(
+            "powershell.exe",
+            [
+              "-NoProfile",
+              "-Command",
+              "[System.Environment]::GetEnvironmentVariable('BOOTSTRAP_ADMIN_PASSWORD', 'User')",
+            ],
+            { encoding: "utf8" }
+          )
+          .trim()
+      } catch {
+        adminPassword = ""
+      }
+    }
+
+    if (!adminPassword) {
+      throw new Error(
+        "BOOTSTRAP_ADMIN_PASSWORD environment variable is required to authenticate administrator for privileged test fixtures."
+      )
+    }
+
+    const adminEmail = process.env.BOOTSTRAP_ADMIN_EMAIL || process.env.ADMIN_EMAIL || "admin@swiftdispatch.com"
     const adminLoginRes = await page.request.post("http://localhost:8080/api/auth/login", {
       data: {
-        email: "admin@swiftdispatch.com",
-        password: "AdminPassword123!",
+        email: adminEmail,
+        password: adminPassword,
       },
     })
     expect(adminLoginRes.ok(), `Bootstrap admin login failed: ${adminLoginRes.status()}`).toBeTruthy()

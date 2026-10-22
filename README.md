@@ -89,12 +89,20 @@ $p = Read-Host "Enter DB Password" -AsSecureString
 ```
 
 ### PostgreSQL Database Provisioning
-If using the isolated local cluster, start PostgreSQL on port 5433:
+The application uses an isolated local PostgreSQL 17 cluster configured on port **5433** at `C:\Users\ayith\.swiftdispatch_pgdata`.
+
+> [!CAUTION]
+> The registered Windows Service `postgresql-x64-17` runs the default system cluster at `C:\Program Files\PostgreSQL\17\data` on port **5432**. Do not use `Start-Service postgresql-x64-17` for the isolated port 5433 cluster.
+
+To start the isolated cluster for interactive development:
 ```powershell
 & "C:\Program Files\PostgreSQL\17\bin\postgres.exe" -D "C:\Users\ayith\.swiftdispatch_pgdata" -p 5433
 ```
-> [!NOTE]
-> Interactive terminal execution of `postgres.exe` attaches the process to the current console. To run PostgreSQL persistently across terminal closures in Windows, register or start it as a Windows Service (`Start-Service postgresql-x64-17`) or run detached via background job manager.
+
+To run the isolated cluster in the background (surviving terminal closures):
+```powershell
+Start-Process -FilePath "C:\Program Files\PostgreSQL\17\bin\postgres.exe" -ArgumentList '-D "C:\Users\ayith\.swiftdispatch_pgdata" -p 5433' -WindowStyle Hidden
+```
 
 Ensure the four application databases exist on your PostgreSQL server:
 ```sql
@@ -163,14 +171,25 @@ Rather than relying on fixed delays, verify that all 5 services are registered i
 (Invoke-RestMethod -Uri "http://localhost:8761/eureka/apps" -Headers @{Accept="application/json"}).applications.application | Select-Object name
 ```
 
-### Initial Bootstrap Administrator
-On first startup, `auth-service` automatically seeds a default system administrator account if none exists:
-- **Email:** `admin@swiftdispatch.com`
-- **Password:** `AdminPassword123!`
-- **Role:** `ADMIN`
+### Initial Bootstrap Administrator Provisioning
+On first startup on a fresh database, if no administrator exists in the system, `auth-service` securely provisions an initial administrator if `BOOTSTRAP_ADMIN_PASSWORD` is supplied:
+```powershell
+$env:BOOTSTRAP_ADMIN_EMAIL = "admin@swiftdispatch.com"
+$env:BOOTSTRAP_ADMIN_PASSWORD = "your_secure_initial_admin_password"
+```
+Or configure permanently in the User environment block:
+```powershell
+[System.Environment]::SetEnvironmentVariable("BOOTSTRAP_ADMIN_PASSWORD", "your_secure_password", "User")
+```
+
+**Security Rules:**
+- If any administrator already exists in the database, `auth-service` skips bootstrap provisioning and never modifies existing local accounts.
+- If an administrator is deleted, `auth-service` does NOT silently recreate it unless `BOOTSTRAP_ADMIN_PASSWORD` is explicitly supplied and no admin accounts remain.
+- The secret password is never printed to logs or console.
+- If `BOOTSTRAP_ADMIN_PASSWORD` is blank or omitted, `auth-service` logs informational setup guidance without error and without creating an account.
 
 > [!IMPORTANT]
-> Public self-registration (`POST /api/auth/register`) only permits the `CUSTOMER` role. Creating accounts with elevated roles (`ADMIN` or `COURIER`) requires an `Authorization: Bearer <ADMIN_JWT>` header.
+> Public self-registration (`POST /api/auth/register`) strictly produces `CUSTOMER` accounts. Creating accounts with elevated roles (`ADMIN` or `COURIER`) requires an `Authorization: Bearer <ADMIN_JWT>` header belonging to an active, database-verified administrator. Non-admin callers or demoted accounts are rejected with RFC 7807 `403 Forbidden`.
 
 ### Step 4: Start Frontend Single Page Application
 ```powershell
