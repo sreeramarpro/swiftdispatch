@@ -15,9 +15,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdispatch.auth.dto.LoginRequest;
 import com.swiftdispatch.auth.dto.RegisterRequest;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.swiftdispatch.auth.security.JwtUtil;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -25,6 +28,9 @@ class AuthControllerTest {
 
     @Autowired
     private WebApplicationContext webApplicationContext;
+
+    @Autowired
+    private JwtUtil jwtUtil;
 
     private MockMvc mockMvc;
 
@@ -141,5 +147,47 @@ class AuthControllerTest {
                         .content(objectMapper.writeValueAsString(loginRequest)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.status").value(401));
+    }
+
+    @Test
+    @DisplayName("Security: Unauthenticated public registration with ADMIN role must be rejected with 403 Forbidden")
+    void shouldRejectPublicRegistrationWithPrivilegedAdminRole() throws Exception {
+        RegisterRequest request = new RegisterRequest(
+                "Attacker",
+                "attacker.admin@example.com",
+                "AttackPass123!",
+                "+91 9999999999",
+                "ADMIN"
+        );
+
+        mockMvc.perform(post("/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.error").value("Forbidden"))
+                .andExpect(jsonPath("$.message").value(containsString("Self-assignment of privileged role 'ADMIN' is prohibited")));
+    }
+
+    @Test
+    @DisplayName("Security: Authenticated administrator can provision users with privileged roles")
+    void shouldAllowAdminRegistrationByAuthenticatedAdmin() throws Exception {
+        String adminToken = jwtUtil.generateToken(999L, "system.admin@swiftdispatch.com", "ADMIN");
+
+        RegisterRequest request = new RegisterRequest(
+                "Authorized Admin",
+                "new.admin@example.com",
+                "AdminSecure123!",
+                "+91 8888888888",
+                "ADMIN"
+        );
+
+        mockMvc.perform(post("/auth/register")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.role").value("ADMIN"))
+                .andExpect(jsonPath("$.email").value("new.admin@example.com"));
     }
 }

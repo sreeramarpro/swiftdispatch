@@ -93,6 +93,8 @@ If using the isolated local cluster, start PostgreSQL on port 5433:
 ```powershell
 & "C:\Program Files\PostgreSQL\17\bin\postgres.exe" -D "C:\Users\ayith\.swiftdispatch_pgdata" -p 5433
 ```
+> [!NOTE]
+> Interactive terminal execution of `postgres.exe` attaches the process to the current console. To run PostgreSQL persistently across terminal closures in Windows, register or start it as a Windows Service (`Start-Service postgresql-x64-17`) or run detached via background job manager.
 
 Ensure the four application databases exist on your PostgreSQL server:
 ```sql
@@ -152,7 +154,23 @@ cd backend/api-gateway
 $env:JWT_SECRET = [System.Environment]::GetEnvironmentVariable("JWT_SECRET", "User")
 .\mvnw.cmd spring-boot:run
 ```
-*API Gateway starts on `http://localhost:8080`. Note: Allow 15-30 seconds after all services start for initial Eureka registry sync and client heartbeat propagation before initiating inter-service API traffic.*
+*API Gateway starts on `http://localhost:8080`.*
+
+#### Service Readiness Check (Bounded Polling)
+Rather than relying on fixed delays, verify that all 5 services are registered in Eureka and Gateway routes are active before initiating traffic:
+```powershell
+# Poll Eureka until all 5 services report UP
+(Invoke-RestMethod -Uri "http://localhost:8761/eureka/apps" -Headers @{Accept="application/json"}).applications.application | Select-Object name
+```
+
+### Initial Bootstrap Administrator
+On first startup, `auth-service` automatically seeds a default system administrator account if none exists:
+- **Email:** `admin@swiftdispatch.com`
+- **Password:** `AdminPassword123!`
+- **Role:** `ADMIN`
+
+> [!IMPORTANT]
+> Public self-registration (`POST /api/auth/register`) only permits the `CUSTOMER` role. Creating accounts with elevated roles (`ADMIN` or `COURIER`) requires an `Authorization: Bearer <ADMIN_JWT>` header.
 
 ### Step 4: Start Frontend Single Page Application
 ```powershell
@@ -167,7 +185,7 @@ npm run dev
 
 ## 5. Verification & Testing
 
-### Backend Unit & Integration Tests (91 Tests)
+### Backend Unit & Integration Tests (94 Tests across 20 Test Classes)
 Run tests for all microservices from the project root:
 ```powershell
 cd backend/eureka-server; .\mvnw.cmd test; cd ../..
@@ -177,6 +195,13 @@ cd backend/tracking-service; .\mvnw.cmd test; cd ../..
 cd backend/notification-service; .\mvnw.cmd test; cd ../..
 cd backend/api-gateway; .\mvnw.cmd test; cd ../..
 ```
+
+### Full-Stack End-to-End Smoke Test (13 Operational Scenarios)
+With all services and PostgreSQL running:
+```powershell
+node scripts/e2e_smoke_test.mjs
+```
+*Validates Eureka readiness, unauthenticated admin escalation block (403), bootstrap admin authentication, shipment creation, courier assignment RBAC, STOMP live WebSocket telemetry broadcasting, customer PII privacy sanitization, and terminal state enforcement.*
 
 ### Frontend Tests & Production Build
 ```powershell

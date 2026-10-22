@@ -26,8 +26,36 @@ public class AuthService {
 	}
 
 	public UserResponse register(RegisterRequest request) {
+		return register(request, null);
+	}
+
+	public UserResponse register(RegisterRequest request, String authHeader) {
 		if (userRepository.findByEmail(request.getEmail()).isPresent()) {
 			throw new EmailAlreadyExistsException("Email already registered: " + request.getEmail());
+		}
+
+		String targetRole = (request.getRole() != null && !request.getRole().trim().isEmpty())
+				? request.getRole().trim().toUpperCase()
+				: "CUSTOMER";
+
+		// Privilege escalation protection: Only authenticated administrators can assign privileged roles
+		if (!"CUSTOMER".equals(targetRole)) {
+			boolean isAuthorizedAdmin = false;
+			if (authHeader != null && authHeader.startsWith("Bearer ")) {
+				String token = authHeader.substring(7).trim();
+				if (jwtUtil.validateToken(token)) {
+					String callerRole = jwtUtil.extractRole(token);
+					if ("ADMIN".equalsIgnoreCase(callerRole) || "ROLE_ADMIN".equalsIgnoreCase(callerRole)) {
+						isAuthorizedAdmin = true;
+					}
+				}
+			}
+
+			if (!isAuthorizedAdmin) {
+				throw new org.springframework.security.access.AccessDeniedException(
+						"Self-assignment of privileged role '" + targetRole
+								+ "' is prohibited. Public registration is restricted to CUSTOMER accounts.");
+			}
 		}
 
 		User user = new User();
@@ -35,7 +63,7 @@ public class AuthService {
 		user.setEmail(request.getEmail().trim().toLowerCase());
 		user.setPassword(passwordEncoder.encode(request.getPassword()));
 		user.setPhone(request.getPhone());
-		user.setRole(request.getRole() != null ? request.getRole() : "CUSTOMER");
+		user.setRole(targetRole);
 
 		User saved = userRepository.save(user);
 

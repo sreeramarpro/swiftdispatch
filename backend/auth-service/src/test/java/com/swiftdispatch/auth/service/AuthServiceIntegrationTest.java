@@ -120,4 +120,20 @@ class AuthServiceIntegrationTest {
                 .isInstanceOf(InvalidCredentialsException.class)
                 .hasMessageContaining("Invalid email or password");
     }
+
+    @Test
+    @DisplayName("Security: Direct self-assignment of ADMIN role throws AccessDeniedException")
+    void shouldRejectSelfAssignmentOfAdminRole() {
+        RegisterRequest registerReq = new RegisterRequest(
+                "Attacker",
+                "attacker@example.com",
+                "Password123!",
+                null,
+                "ADMIN"
+        );
+
+        assertThatThrownBy(() -> authService.register(registerReq))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("Self-assignment of privileged role 'ADMIN' is prohibited");
+    }
 }

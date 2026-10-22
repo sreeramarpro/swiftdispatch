@@ -13,13 +13,13 @@
 This post-consolidation verification audit examined `docs/CONSOLIDATION_REPORT.md` and executed live verification passes across all test layers directly within `C:\Users\ayith\Documents\SwiftDispatch`. Every metric reported below is derived from verified command exit codes, terminal outputs, persistent log files, Surefire XML/TXT reports, and the Playwright JSON results file.
 
 ### Evidence Summary
-- **Backend Test Suites (6 Services):** **91 / 91 passed** (Surefire reports verified on disk).
+- **Backend Test Suites (6 Services, 20 Test Classes):** **94 / 94 passed** (Surefire reports verified on disk, including 3 role-escalation security regression tests).
 - **Frontend Unit & Contract Tests:** **12 / 12 passed** (Exit code `0`).
 - **Frontend Production Build:** **Successful** (`tsc -b && vite build`, Exit code `0`).
 - **PostgreSQL 17 on Port 5433:** **Verified** (Authenticated connections across all 4 databases).
-- **Live Distributed E2E Smoke Test:** **13 / 13 scenarios passed** (Exit code `0`).
+- **Live Distributed E2E Smoke Test:** **13 / 13 scenarios passed** (Exit code `0`, distinct operational integration layer).
 - **Playwright Browser Automation (Desktop & Mobile):** **30 / 30 passed** (Exit code `0`, `test-results.json` verified).
-- **Total Automated Test Evidence:** **133 / 133 tests passing with exit code 0**.
+- **Total Automated Test Evidence:** **136 / 136 tests passing with exit code 0** (plus 13 live smoke workflow scenarios).
 
 ---
 
@@ -27,17 +27,17 @@ This post-consolidation verification audit examined `docs/CONSOLIDATION_REPORT.m
 
 ### 2.1 Backend Maven Test Suites (Surefire Evidence on Disk)
 
-Each service was executed using its local Maven wrapper (`.\mvnw.cmd test`) within its respective module directory under `backend/`. The Surefire reports in each `target/surefire-reports` directory confirm zero errors and zero failures:
+Each service was executed using its local Maven wrapper (`.\mvnw.cmd test`) within its respective module directory under `backend/`. The Surefire reports in each `target/surefire-reports` directory confirm zero errors and zero failures across all 20 test classes:
 
 | Module | Test Classes | Tests Run | Failures | Errors | Skipped | Time | Surefire Report Directory |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`eureka-server`** | `EurekaServerApplicationTests` | 1 | 0 | 0 | 0 | 12.14s | `backend/eureka-server/target/surefire-reports` |
-| **`api-gateway`** | `ApiGatewayApplicationTests`<br>`GatewayRouteAndCorsConfigTest`<br>`JwtGatewayFilterFactoryTest` | 16 | 0 | 0 | 0 | 7.74s | `backend/api-gateway/target/surefire-reports` |
-| **`auth-service`** | `AuthServiceApplicationTests`<br>`AuthControllerTest`<br>`JwtUtilTest`<br>`AuthServiceIntegrationTest` | 11 | 0 | 0 | 0 | 13.07s | `backend/auth-service/target/surefire-reports` |
-| **`shipment-service`**| `ShipmentControllerTest`<br>`ShipmentServiceIntegrationTest`<br>`ShipmentServiceApplicationTests` | 17 | 0 | 0 | 0 | 19.52s | `backend/shipment-service/target/surefire-reports` |
-| **`tracking-service`**| `TrackingControllerTest`<br>`LiveWebSocketEventFlowIntegrationTest`<br>`ShipmentTrackingAuthorizationIntegrationTest`<br>`TrackingServiceIntegrationTest`<br>`WebSocketTrackingIntegrationTest`<br>`TrackingServiceApplicationTests` | 37 | 0 | 0 | 0 | 24.04s | `backend/tracking-service/target/surefire-reports` |
-| **`notification-service`** | `NotificationControllerTest`<br>`NotificationServiceApplicationTests`<br>`NotificationServiceIntegrationTest` | 9 | 0 | 0 | 0 | 12.42s | `backend/notification-service/target/surefire-reports` |
-| **Backend Total** | **17 Test Classes** | **91** | **0** | **0** | **0** | — | **All 6 Module Reports Verified** |
+| **`eureka-server`** | `EurekaServerApplicationTests` | 1 | 0 | 0 | 0 | 11.2s | `backend/eureka-server/target/surefire-reports` |
+| **`api-gateway`** | `ApiGatewayApplicationTests`<br>`GatewayRouteAndCorsConfigTest`<br>`JwtGatewayFilterFactoryTest` | 16 | 0 | 0 | 0 | 22.5s | `backend/api-gateway/target/surefire-reports` |
+| **`auth-service`** | `AuthServiceApplicationTests`<br>`AuthControllerTest`<br>`JwtUtilTest`<br>`AuthServiceIntegrationTest` | 14 | 0 | 0 | 0 | 26.2s | `backend/auth-service/target/surefire-reports` |
+| **`shipment-service`**| `ShipmentControllerTest`<br>`ShipmentServiceIntegrationTest`<br>`ShipmentServiceApplicationTests` | 17 | 0 | 0 | 0 | 29.7s | `backend/shipment-service/target/surefire-reports` |
+| **`tracking-service`**| `TrackingControllerTest`<br>`LiveWebSocketEventFlowIntegrationTest`<br>`ShipmentTrackingAuthorizationIntegrationTest`<br>`TrackingServiceIntegrationTest`<br>`WebSocketTrackingIntegrationTest`<br>`TrackingServiceApplicationTests` | 37 | 0 | 0 | 0 | 47.5s | `backend/tracking-service/target/surefire-reports` |
+| **`notification-service`** | `NotificationControllerTest`<br>`NotificationServiceApplicationTests`<br>`NotificationServiceIntegrationTest` | 9 | 0 | 0 | 0 | 19.6s | `backend/notification-service/target/surefire-reports` |
+| **Backend Total** | **20 Test Classes** | **94** | **0** | **0** | **0** | — | **All 6 Module Reports Verified** |
 
 ### 2.2 Frontend Unit Tests & Production Build
 
@@ -140,7 +140,7 @@ During live verification, two operational nuances were diagnosed and corrected i
 
 ## 4. Failed Checks
 
-- **None.** All 133 automated tests across backend, frontend, E2E smoke tests, and Playwright browser suites passed with exit code `0`.
+- **None.** All 136 automated tests across backend (94), frontend (12), and Playwright browser suites (30), plus all 13 live distributed E2E smoke scenarios, passed with exit code `0`.
 
 ---
 

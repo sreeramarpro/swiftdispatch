@@ -21,6 +21,45 @@ async function request(path, options = {}) {
     return { status: res.status, ok: res.ok, data };
 }
 
+async function waitForEurekaReadiness(expectedServices = ['API-GATEWAY', 'AUTH-SERVICE', 'SHIPMENT-SERVICE', 'TRACKING-SERVICE', 'NOTIFICATION-SERVICE'], timeoutMs = 45000) {
+    console.log('--- Step 0: Service Discovery Readiness Check ---');
+    console.log(`Polling Eureka at http://localhost:8761/eureka/apps for: [${expectedServices.join(', ')}]`);
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+        try {
+            const res = await fetch('http://localhost:8761/eureka/apps', {
+                headers: { Accept: 'application/json' }
+            });
+            if (res.ok) {
+                const data = await res.json();
+                const appList = data?.applications?.application || [];
+                const registeredNames = appList.map(a => (a.name || '').toUpperCase());
+                const allUp = expectedServices.every(s => registeredNames.includes(s));
+                if (allUp) {
+                    // Confirm Gateway has refreshed its load balancer cache and route is reachable
+                    try {
+                        const gwPing = await fetch(`${GATEWAY_BASE}/auth/login`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ email: 'ping@test.com', password: 'ping' })
+                        });
+                        if (gwPing.status !== 503) {
+                            console.log(`  [OK] All ${expectedServices.length} required services active and Gateway routes warmed up (${Date.now() - start}ms elapsed).\n`);
+                            return;
+                        }
+                    } catch {
+                        // Gateway route still warming up
+                    }
+                }
+            }
+        } catch {
+            // Service discovery may still be initializing
+        }
+        await new Promise(r => setTimeout(r, 2000));
+    }
+    console.warn(`  [WARN] Eureka readiness check timed out after ${timeoutMs}ms. Proceeding...\n`);
+}
+
 async function run() {
     console.log('===========================================================');
     console.log('   SwiftDispatch — Phase 6D Full-Stack End-to-End Test     ');
@@ -28,10 +67,45 @@ async function run() {
     console.log(`Gateway Base URL: ${GATEWAY_BASE}`);
     console.log(`WebSocket URL:    ${WS_URL}\n`);
 
+    await waitForEurekaReadiness();
+
     const runId = uuid();
 
     // 1. Authenticate users
-    console.log('--- Step 1: User Registration & Authentication ---');
+    console.log('--- Step 1: User Registration, Role Security & Authentication ---');
+
+    // Negative security check: Unauthenticated registration attempting ADMIN or COURIER must be rejected (403 Forbidden)
+    console.log('  [Security Audit] Verifying unauthenticated role escalation is blocked...');
+    const maliciousReg = await request('/auth/register', {
+        method: 'POST',
+        body: JSON.stringify({
+            name: 'Attacker User',
+            email: `attacker_${runId}@swiftdispatch.test`,
+            password: 'Password123!',
+            role: 'ADMIN'
+        })
+    });
+    if (maliciousReg.status === 403) {
+        console.log('  [PASS] Unauthenticated ADMIN registration correctly rejected with 403 Forbidden.');
+    } else {
+        throw new Error(`Security breach: Unauthenticated ADMIN registration returned status ${maliciousReg.status} (expected 403 Forbidden)!`);
+    }
+
+    // Authenticate using seeded bootstrap admin
+    console.log('  [Auth] Authenticating as bootstrap administrator...');
+    const bootstrapLogin = await request('/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({
+            email: 'admin@swiftdispatch.com',
+            password: 'AdminPassword123!'
+        })
+    });
+    if (!bootstrapLogin.ok) {
+        throw new Error(`Bootstrap admin login failed: ${bootstrapLogin.status} ${JSON.stringify(bootstrapLogin.data)}`);
+    }
+    const bootstrapAdminToken = bootstrapLogin.data.token;
+    console.log('  [OK] Bootstrap administrator authenticated successfully.');
+
     const users = {
         admin: { name: 'Admin Dispatcher', email: `admin_${runId}@swiftdispatch.test`, password: 'Password123!', role: 'ADMIN' },
         customer: { name: 'Alice Customer', email: `alice_${runId}@swiftdispatch.test`, password: 'Password123!', role: 'CUSTOMER' },
@@ -44,8 +118,11 @@ async function run() {
     const profiles = {};
 
     for (const [key, user] of Object.entries(users)) {
+        // Customer can register publicly; privileged roles (ADMIN, COURIER) require admin authorization
+        const regHeaders = user.role !== 'CUSTOMER' ? { Authorization: `Bearer ${bootstrapAdminToken}` } : {};
         const regRes = await request('/auth/register', {
             method: 'POST',
+            headers: regHeaders,
             body: JSON.stringify(user)
         });
         if (regRes.status !== 201 && regRes.status !== 200) {

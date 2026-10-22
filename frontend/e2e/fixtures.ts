@@ -91,8 +91,22 @@ export async function createAndLoginUser(
   const password = "TestPassword123!"
   const name = `${role} Test User`
 
-  // Register user via backend API to ensure precise role assignment
+  // Register user via backend API. Elevated roles require admin authorization.
+  let headers: Record<string, string> = {}
+  if (role !== "CUSTOMER") {
+    const adminLoginRes = await page.request.post("http://localhost:8080/api/auth/login", {
+      data: {
+        email: "admin@swiftdispatch.com",
+        password: "AdminPassword123!",
+      },
+    })
+    expect(adminLoginRes.ok(), `Bootstrap admin login failed: ${adminLoginRes.status()}`).toBeTruthy()
+    const adminData = await adminLoginRes.json()
+    headers = { Authorization: `Bearer ${adminData.token}` }
+  }
+
   const regResponse = await page.request.post("http://localhost:8080/api/auth/register", {
+    headers,
     data: {
       name,
       email,

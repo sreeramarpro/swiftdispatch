@@ -24,9 +24,10 @@ public class AuthController {
 
     @PostMapping("/register")
     public ResponseEntity<UserResponse> register(
-            @Valid @RequestBody RegisterRequest request) {
+            @Valid @RequestBody RegisterRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
 
-        UserResponse user = authService.register(request);
+        UserResponse user = authService.register(request, authHeader);
         return ResponseEntity.status(HttpStatus.CREATED).body(user);
     }
 
