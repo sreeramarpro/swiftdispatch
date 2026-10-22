@@ -30,6 +30,40 @@ export type ShipmentStatus =
   | "Delivered"
   | "Cancelled"
 
+export interface FareBreakdown {
+  baseFare: number
+  distanceKm: number
+  perKmRate: number
+  distanceFare: number
+  weightKg: number
+  weightRatePerKg: number
+  weightSurcharge: number
+  speed: string
+  speedMultiplier: number
+  subtotal: number
+  minimumFare: number
+  totalFare: number
+}
+
+export interface PricingQuoteRequest {
+  pickupAddress: string
+  deliveryAddress: string
+  weight: number
+  speed?: string
+}
+
+export interface PricingQuoteResponse {
+  routeDistanceKm: number
+  finalPrice: number
+  pricingVersion: string
+  fareBreakdown: FareBreakdown
+  pickupLatitude?: number | null
+  pickupLongitude?: number | null
+  deliveryLatitude?: number | null
+  deliveryLongitude?: number | null
+  currency: string
+}
+
 export interface CreateShipmentRequest {
   senderName?: string
   senderAddress: string
@@ -53,6 +87,14 @@ export interface ShipmentResponse {
   pickupDate?: string
   eta?: string
   progress: number
+  routeDistanceKm?: number | null
+  finalPrice?: number | null
+  pricingVersion?: string | null
+  fareBreakdown?: string | null
+  pickupLatitude?: number | null
+  pickupLongitude?: number | null
+  deliveryLatitude?: number | null
+  deliveryLongitude?: number | null
   assignedCourierId?: number | null
   assignedCourierName?: string | null
   assignedAt?: string | null

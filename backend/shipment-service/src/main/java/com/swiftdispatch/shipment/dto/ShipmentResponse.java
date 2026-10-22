@@ -22,6 +22,14 @@ public class ShipmentResponse {
     private String eta;
     private Integer progress;
     private String status;
+    private Double routeDistanceKm;
+    private Double finalPrice;
+    private String pricingVersion;
+    private String fareBreakdown;
+    private Double pickupLatitude;
+    private Double pickupLongitude;
+    private Double deliveryLatitude;
+    private Double deliveryLongitude;
     private Long assignedCourierId;
     private String assignedCourierName;
     private LocalDateTime assignedAt;
@@ -49,6 +57,14 @@ public class ShipmentResponse {
         response.setEta(shipment.getEta());
         response.setProgress(shipment.getProgress());
         response.setStatus(shipment.getStatus());
+        response.setRouteDistanceKm(shipment.getRouteDistanceKm());
+        response.setFinalPrice(shipment.getFinalPrice());
+        response.setPricingVersion(shipment.getPricingVersion());
+        response.setFareBreakdown(shipment.getFareBreakdown());
+        response.setPickupLatitude(shipment.getPickupLatitude());
+        response.setPickupLongitude(shipment.getPickupLongitude());
+        response.setDeliveryLatitude(shipment.getDeliveryLatitude());
+        response.setDeliveryLongitude(shipment.getDeliveryLongitude());
         response.setAssignedCourierId(shipment.getAssignedCourierId());
         response.setAssignedCourierName(shipment.getAssignedCourierName());
         response.setAssignedAt(shipment.getAssignedAt());
@@ -240,5 +256,69 @@ public class ShipmentResponse {
 
     public String getDestination() {
         return deliveryAddress;
+    }
+
+    public Double getRouteDistanceKm() {
+        return routeDistanceKm;
+    }
+
+    public void setRouteDistanceKm(Double routeDistanceKm) {
+        this.routeDistanceKm = routeDistanceKm;
+    }
+
+    public Double getFinalPrice() {
+        return finalPrice;
+    }
+
+    public void setFinalPrice(Double finalPrice) {
+        this.finalPrice = finalPrice;
+    }
+
+    public String getPricingVersion() {
+        return pricingVersion;
+    }
+
+    public void setPricingVersion(String pricingVersion) {
+        this.pricingVersion = pricingVersion;
+    }
+
+    public String getFareBreakdown() {
+        return fareBreakdown;
+    }
+
+    public void setFareBreakdown(String fareBreakdown) {
+        this.fareBreakdown = fareBreakdown;
+    }
+
+    public Double getPickupLatitude() {
+        return pickupLatitude;
+    }
+
+    public void setPickupLatitude(Double pickupLatitude) {
+        this.pickupLatitude = pickupLatitude;
+    }
+
+    public Double getPickupLongitude() {
+        return pickupLongitude;
+    }
+
+    public void setPickupLongitude(Double pickupLongitude) {
+        this.pickupLongitude = pickupLongitude;
+    }
+
+    public Double getDeliveryLatitude() {
+        return deliveryLatitude;
+    }
+
+    public void setDeliveryLatitude(Double deliveryLatitude) {
+        this.deliveryLatitude = deliveryLatitude;
+    }
+
+    public Double getDeliveryLongitude() {
+        return deliveryLongitude;
+    }
+
+    public void setDeliveryLongitude(Double deliveryLongitude) {
+        this.deliveryLongitude = deliveryLongitude;
     }
 }

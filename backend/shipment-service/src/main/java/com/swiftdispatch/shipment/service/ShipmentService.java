@@ -1,7 +1,11 @@
 package com.swiftdispatch.shipment.service;
 
 import java.security.SecureRandom;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -9,24 +13,62 @@ import org.springframework.stereotype.Service;
 
 import com.swiftdispatch.shipment.dto.AssignCourierRequest;
 import com.swiftdispatch.shipment.dto.CreateShipmentRequest;
+import com.swiftdispatch.shipment.dto.PricingQuoteRequest;
+import com.swiftdispatch.shipment.dto.PricingQuoteResponse;
 import com.swiftdispatch.shipment.dto.ShipmentAssignmentResponse;
 import com.swiftdispatch.shipment.dto.ShipmentResponse;
 import com.swiftdispatch.shipment.dto.UpdateShipmentStatusRequest;
 import com.swiftdispatch.shipment.entity.Shipment;
 import com.swiftdispatch.shipment.exception.AccessDeniedException;
+import com.swiftdispatch.shipment.exception.InvalidShipmentDateException;
 import com.swiftdispatch.shipment.exception.InvalidStatusTransitionException;
 import com.swiftdispatch.shipment.exception.ShipmentNotFoundException;
 import com.swiftdispatch.shipment.repository.ShipmentRepository;
 import com.swiftdispatch.shipment.security.AuthenticatedUser;
+import com.swiftdispatch.shipment.service.pricing.PricingService;
 
 @Service
 public class ShipmentService {
 
+    public static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Kolkata");
+
     private final ShipmentRepository repository;
+    private final PricingService pricingService;
     private final SecureRandom random = new SecureRandom();
 
-    public ShipmentService(ShipmentRepository repository) {
+    public ShipmentService(ShipmentRepository repository, PricingService pricingService) {
         this.repository = repository;
+        this.pricingService = pricingService;
+    }
+
+    public PricingQuoteResponse calculateQuote(PricingQuoteRequest request) {
+        return pricingService.calculateQuote(
+                request.getPickupAddress(),
+                request.getDeliveryAddress(),
+                request.getWeight(),
+                request.getSpeed()
+        );
+    }
+
+    public String validateAndNormalizePickupDate(String pickupDate) {
+        LocalDate today = LocalDate.now(BUSINESS_ZONE);
+        if (pickupDate == null || pickupDate.trim().isEmpty()) {
+            return today.toString();
+        }
+
+        String trimmed = pickupDate.trim();
+        LocalDate parsed;
+        try {
+            parsed = LocalDate.parse(trimmed, DateTimeFormatter.ISO_LOCAL_DATE);
+        } catch (DateTimeParseException e) {
+            throw new InvalidShipmentDateException("Invalid pickup date format. Expected YYYY-MM-DD: " + pickupDate);
+        }
+
+        if (parsed.isBefore(today)) {
+            throw new InvalidShipmentDateException("Pickup date cannot be in the past. Requested: " + pickupDate + ", Current business date: " + today);
+        }
+
+        return parsed.toString();
     }
 
     public ShipmentResponse createShipment(CreateShipmentRequest request, AuthenticatedUser user) {
@@ -37,6 +79,17 @@ public class ShipmentService {
         while (repository.findByTrackingNumber(trackingNumber).isPresent()) {
             trackingNumber = "SD-" + (10000 + random.nextInt(90000));
         }
+
+        // Validate requested pickup date against business timezone
+        String validatedPickupDate = validateAndNormalizePickupDate(request.getPickupDate());
+
+        // Calculate authoritative server-side road route distance & fare
+        PricingQuoteResponse quote = pricingService.calculateQuote(
+                request.getPickupAddress(),
+                request.getDeliveryAddress(),
+                request.getWeight(),
+                request.getSpeed()
+        );
 
         shipment.setTrackingNumber(trackingNumber);
         shipment.setCustomerId(user.getUserId());
@@ -49,7 +102,17 @@ public class ShipmentService {
         shipment.setPackageDescription(request.getPackageDescription());
         shipment.setWeight(request.getWeight());
         shipment.setSpeed(request.getSpeed());
-        shipment.setPickupDate(request.getPickupDate());
+        shipment.setPickupDate(validatedPickupDate);
+
+        // Stamp authoritative route distance, price, breakdown and coordinates
+        shipment.setRouteDistanceKm(quote.getRouteDistanceKm());
+        shipment.setFinalPrice(quote.getFinalPrice());
+        shipment.setPricingVersion(quote.getPricingVersion());
+        shipment.setFareBreakdown(pricingService.serializeFareBreakdown(quote.getFareBreakdown()));
+        shipment.setPickupLatitude(quote.getPickupLatitude());
+        shipment.setPickupLongitude(quote.getPickupLongitude());
+        shipment.setDeliveryLatitude(quote.getDeliveryLatitude());
+        shipment.setDeliveryLongitude(quote.getDeliveryLongitude());
 
         String initialStatus = "Processing";
         shipment.setStatus(initialStatus);

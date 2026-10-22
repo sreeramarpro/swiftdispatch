@@ -19,9 +19,13 @@ import org.springframework.web.context.WebApplicationContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdispatch.shipment.dto.AssignCourierRequest;
 import com.swiftdispatch.shipment.dto.CreateShipmentRequest;
+import com.swiftdispatch.shipment.dto.PricingQuoteRequest;
 import com.swiftdispatch.shipment.dto.UpdateShipmentStatusRequest;
 import com.swiftdispatch.shipment.entity.Shipment;
 import com.swiftdispatch.shipment.repository.ShipmentRepository;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
 
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
@@ -325,5 +329,83 @@ class ShipmentControllerTest {
                         .content(objectMapper.writeValueAsString(assignReq)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
+    }
+
+    @Test
+    @DisplayName("Should return accurate dynamic route-based price quote via POST /shipments/quote")
+    void shouldCalculatePricingQuoteSuccessfully() throws Exception {
+        PricingQuoteRequest quoteRequest = new PricingQuoteRequest(
+                "Mumbai Central",
+                "Hyderabad Logistics Park",
+                3.0,
+                "express"
+        );
+
+        mockMvc.perform(post("/shipments/quote")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerTokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(quoteRequest)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.routeDistanceKm").value(702.41))
+                .andExpect(jsonPath("$.finalPrice").isNumber())
+                .andExpect(jsonPath("$.pricingVersion").value("v1.0"))
+                .andExpect(jsonPath("$.fareBreakdown.baseFare").value(50.0))
+                .andExpect(jsonPath("$.fareBreakdown.distanceKm").value(702.41))
+                .andExpect(jsonPath("$.fareBreakdown.speed").value("express"))
+                .andExpect(jsonPath("$.fareBreakdown.speedMultiplier").value(1.5))
+                .andExpect(jsonPath("$.currency").value("INR"));
+    }
+
+    @Test
+    @DisplayName("Should reject past pickup date with 400 Bad Request")
+    void shouldRejectPastPickupDateWithBadRequest() throws Exception {
+        CreateShipmentRequest req = new CreateShipmentRequest(
+                "Sender Name", "Mumbai", "Receiver Name", "Hyderabad", 2.0);
+        req.setPickupDate("2020-01-01"); // Clearly in the past
+
+        mockMvc.perform(post("/shipments")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerTokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message", containsString("past")));
+    }
+
+    @Test
+    @DisplayName("Should reject malformed pickup date with 400 Bad Request")
+    void shouldRejectMalformedPickupDateWithBadRequest() throws Exception {
+        CreateShipmentRequest req = new CreateShipmentRequest(
+                "Sender Name", "Mumbai", "Receiver Name", "Hyderabad", 2.0);
+        req.setPickupDate("15-10-2026"); // Not YYYY-MM-DD
+
+        mockMvc.perform(post("/shipments")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerTokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message", containsString("YYYY-MM-DD")));
+    }
+
+    @Test
+    @DisplayName("Should accept valid current or future pickup date and persist route distance and price")
+    void shouldAcceptValidFutureDateAndPersistPricing() throws Exception {
+        LocalDate tomorrow = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusDays(1);
+        CreateShipmentRequest req = new CreateShipmentRequest(
+                "Sender Name", "Mumbai", "Receiver Name", "Hyderabad", 2.0);
+        req.setPickupDate(tomorrow.toString());
+        req.setSpeed("standard");
+
+        mockMvc.perform(post("/shipments")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerTokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.pickupDate").value(tomorrow.toString()))
+                .andExpect(jsonPath("$.routeDistanceKm").value(702.41))
+                .andExpect(jsonPath("$.finalPrice").isNumber())
+                .andExpect(jsonPath("$.pricingVersion").value("v1.0"))
+                .andExpect(jsonPath("$.fareBreakdown").isString());
     }
 }

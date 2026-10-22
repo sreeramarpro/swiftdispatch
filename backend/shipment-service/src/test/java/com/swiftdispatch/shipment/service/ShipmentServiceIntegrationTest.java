@@ -1,5 +1,7 @@
 package com.swiftdispatch.shipment.service;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -12,11 +14,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.swiftdispatch.shipment.dto.AssignCourierRequest;
 import com.swiftdispatch.shipment.dto.CreateShipmentRequest;
+import com.swiftdispatch.shipment.dto.PricingQuoteRequest;
+import com.swiftdispatch.shipment.dto.PricingQuoteResponse;
 import com.swiftdispatch.shipment.dto.ShipmentAssignmentResponse;
 import com.swiftdispatch.shipment.dto.ShipmentResponse;
 import com.swiftdispatch.shipment.dto.UpdateShipmentStatusRequest;
 import com.swiftdispatch.shipment.entity.Shipment;
 import com.swiftdispatch.shipment.exception.AccessDeniedException;
+import com.swiftdispatch.shipment.exception.InvalidShipmentDateException;
 import com.swiftdispatch.shipment.exception.InvalidStatusTransitionException;
 import com.swiftdispatch.shipment.repository.ShipmentRepository;
 import com.swiftdispatch.shipment.security.AuthenticatedUser;
@@ -283,5 +288,72 @@ class ShipmentServiceIntegrationTest {
         // Courier CANNOT view details of unassigned s2
         assertThatThrownBy(() -> shipmentService.getShipmentById(s2.getId(), courier))
                 .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    @DisplayName("Route-Based Pricing: Computes road distance, fare breakdown and persists in database")
+    void shouldCalculateAccurateRoadRoutePricingAndPersistBreakdown() {
+        CreateShipmentRequest req = new CreateShipmentRequest(
+                "Sender In Mumbai",
+                "Mumbai Central",
+                "Receiver In Hyderabad",
+                "Hyderabad Depot",
+                2.5
+        );
+        req.setSpeed("standard");
+
+        ShipmentResponse response = shipmentService.createShipment(req, customer1);
+
+        assertThat(response.getRouteDistanceKm()).isEqualTo(702.41);
+        assertThat(response.getFinalPrice()).isGreaterThan(0.0);
+        assertThat(response.getPricingVersion()).isEqualTo("v1.0");
+        assertThat(response.getFareBreakdown()).contains("702.41");
+
+        // Verify entity in DB
+        Shipment persisted = shipmentRepository.findById(response.getId()).orElseThrow();
+        assertThat(persisted.getRouteDistanceKm()).isEqualTo(702.41);
+        assertThat(persisted.getFinalPrice()).isEqualTo(response.getFinalPrice());
+        assertThat(persisted.getPricingVersion()).isEqualTo("v1.0");
+        assertThat(persisted.getFareBreakdown()).isNotNull();
+        assertThat(persisted.getPickupLatitude()).isNotNull();
+        assertThat(persisted.getDeliveryLatitude()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("Pickup-Date Validation: Rejects past dates and accepts valid future dates")
+    void shouldEnforcePickupDateValidation() {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
+        LocalDate pastDate = today.minusDays(1);
+        LocalDate futureDate = today.plusDays(3);
+
+        // Past date must be rejected with InvalidShipmentDateException
+        CreateShipmentRequest pastReq = new CreateShipmentRequest("Sender", "Mumbai", "Receiver", "Hyderabad", 1.0);
+        pastReq.setPickupDate(pastDate.toString());
+
+        assertThatThrownBy(() -> shipmentService.createShipment(pastReq, customer1))
+                .isInstanceOf(InvalidShipmentDateException.class)
+                .hasMessageContaining("Pickup date cannot be in the past");
+
+        // Future date must be accepted
+        CreateShipmentRequest futureReq = new CreateShipmentRequest("Sender", "Mumbai", "Receiver", "Hyderabad", 1.0);
+        futureReq.setPickupDate(futureDate.toString());
+
+        ShipmentResponse created = shipmentService.createShipment(futureReq, customer1);
+        assertThat(created.getPickupDate()).isEqualTo(futureDate.toString());
+    }
+
+    @Test
+    @DisplayName("Pricing Quote API: Produces accurate breakdown for speed options")
+    void shouldCalculateDynamicPricingQuote() {
+        PricingQuoteRequest standardReq = new PricingQuoteRequest("Mumbai", "Hyderabad", 5.0, "standard");
+        PricingQuoteResponse standardQuote = shipmentService.calculateQuote(standardReq);
+
+        PricingQuoteRequest priorityReq = new PricingQuoteRequest("Mumbai", "Hyderabad", 5.0, "priority");
+        PricingQuoteResponse priorityQuote = shipmentService.calculateQuote(priorityReq);
+
+        assertThat(standardQuote.getRouteDistanceKm()).isEqualTo(702.41);
+        assertThat(priorityQuote.getRouteDistanceKm()).isEqualTo(702.41);
+        // Priority multiplier (2.0) should result in higher fare than standard (1.0)
+        assertThat(priorityQuote.getFinalPrice()).isGreaterThan(standardQuote.getFinalPrice());
     }
 }

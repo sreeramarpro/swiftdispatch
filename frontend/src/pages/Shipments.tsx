@@ -85,10 +85,14 @@ export default function Shipments() {
     }
   }
 
-  const formatTimestamp = (iso?: string) => {
-    if (!iso) return "Recently"
+  const formatTimestamp = (val?: string) => {
+    if (!val) return "Recently"
     try {
-      const d = new Date(iso)
+      const d = new Date(val)
+      if (isNaN(d.getTime())) {
+        // Human-readable string or relative time description
+        return val
+      }
       return d.toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
@@ -96,7 +100,7 @@ export default function Shipments() {
         minute: "2-digit",
       })
     } catch {
-      return iso
+      return val
     }
   }
 
@@ -256,12 +260,30 @@ export default function Shipments() {
                     <span className="text-slate-300">{shipment.recipientAddress}</span>
                   </p>
 
-                  <p className="mt-1 text-xs text-slate-600">
-                    Booked {formatTimestamp(shipment.createdAt)}
+                  <p className="mt-1 flex items-center gap-2 text-xs text-slate-500">
+                    <span>Booked {formatTimestamp(shipment.createdAt)}</span>
+                    {shipment.pickupDate && (
+                      <>
+                        <span>•</span>
+                        <span>Pickup: {shipment.pickupDate}</span>
+                      </>
+                    )}
                   </p>
                 </div>
 
                 <div className="flex items-center justify-between gap-6 md:justify-end">
+                  {shipment.finalPrice && (
+                    <div className="text-left md:text-right">
+                      <p className="text-xs text-slate-500">Fare</p>
+                      <p className="mt-1 text-sm font-semibold text-emerald-400">
+                        ₹{shipment.finalPrice}
+                      </p>
+                      {shipment.routeDistanceKm && (
+                        <p className="text-[11px] text-slate-500">{shipment.routeDistanceKm} km</p>
+                      )}
+                    </div>
+                  )}
+
                   <div className="text-left md:text-right">
                     <p className="text-xs text-slate-500">ETA</p>
                     <p className="mt-1 text-sm text-slate-300">

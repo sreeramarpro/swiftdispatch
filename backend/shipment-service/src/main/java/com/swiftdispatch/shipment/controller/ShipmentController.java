@@ -8,6 +8,8 @@ import org.springframework.web.bind.annotation.*;
 
 import com.swiftdispatch.shipment.dto.AssignCourierRequest;
 import com.swiftdispatch.shipment.dto.CreateShipmentRequest;
+import com.swiftdispatch.shipment.dto.PricingQuoteRequest;
+import com.swiftdispatch.shipment.dto.PricingQuoteResponse;
 import com.swiftdispatch.shipment.dto.ShipmentAssignmentResponse;
 import com.swiftdispatch.shipment.dto.ShipmentResponse;
 import com.swiftdispatch.shipment.dto.UpdateShipmentStatusRequest;
@@ -34,6 +36,13 @@ public class ShipmentController {
         AuthenticatedUser user = UserContext.requireCurrentUser();
         ShipmentResponse created = service.createShipment(request, user);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    @PostMapping("/quote")
+    public ResponseEntity<PricingQuoteResponse> getQuote(
+            @Valid @RequestBody PricingQuoteRequest request) {
+
+        return ResponseEntity.ok(service.calculateQuote(request));
     }
 
     @GetMapping

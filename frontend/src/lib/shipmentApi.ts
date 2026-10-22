@@ -1,11 +1,17 @@
 import { apiClient } from "./apiClient"
 import type {
   CreateShipmentRequest,
+  PricingQuoteRequest,
+  PricingQuoteResponse,
   ShipmentResponse,
   ShipmentStatus,
 } from "../types/api"
 
 export const shipmentApi = {
+  getQuote(request: PricingQuoteRequest): Promise<PricingQuoteResponse> {
+    return apiClient.post<PricingQuoteResponse>("/shipments/quote", request)
+  },
+
   getAll(): Promise<ShipmentResponse[]> {
     return apiClient.get<ShipmentResponse[]>("/shipments")
   },

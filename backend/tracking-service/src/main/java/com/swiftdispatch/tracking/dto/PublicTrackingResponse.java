@@ -11,6 +11,7 @@ public class PublicTrackingResponse {
     private Double latitude;
     private Double longitude;
     private LocalDateTime lastUpdated;
+    private String eta;
     private List<TrackingEventResponse> history;
 
     public PublicTrackingResponse() {
@@ -46,8 +47,20 @@ public class PublicTrackingResponse {
         return location;
     }
 
+    public String getCurrentLocation() {
+        return location;
+    }
+
     public void setLocation(String location) {
         this.location = location;
+    }
+
+    public String getEta() {
+        return eta != null ? eta : "In transit schedule pending";
+    }
+
+    public void setEta(String eta) {
+        this.eta = eta;
     }
 
     public Double getLatitude() {

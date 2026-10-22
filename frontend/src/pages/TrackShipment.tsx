@@ -227,10 +227,13 @@ export default function TrackShipment() {
     }
   }
 
-  const formatTimestamp = (iso?: string) => {
-    if (!iso) return "Pending"
+  const formatTimestamp = (val?: string) => {
+    if (!val) return "Pending"
     try {
-      const d = new Date(iso)
+      const d = new Date(val)
+      if (isNaN(d.getTime())) {
+        return val
+      }
       return d.toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
@@ -238,7 +241,7 @@ export default function TrackShipment() {
         minute: "2-digit",
       })
     } catch {
-      return iso
+      return val
     }
   }
 
@@ -403,14 +406,14 @@ export default function TrackShipment() {
                 <div>
                   <p className="text-xs text-slate-500">Current Checkpoint</p>
                   <p className="mt-1 font-medium text-white">
-                    {trackingData.currentLocation || "Location Pending"}
+                    {trackingData.currentLocation || trackingData.location || "Origin Logistics Hub"}
                   </p>
                 </div>
 
                 <div>
                   <p className="text-xs text-slate-500">Estimated Arrival (ETA)</p>
                   <p className="mt-1 font-medium text-white">
-                    {trackingData.eta ? formatTimestamp(trackingData.eta) : "Calculating..."}
+                    {trackingData.eta ? formatTimestamp(trackingData.eta) : "In transit schedule pending"}
                   </p>
                 </div>
               </div>
@@ -567,7 +570,7 @@ export default function TrackShipment() {
               <Clock3 className="h-5 w-5 text-violet-400" />
               <p className="mt-4 text-xs text-slate-500">Estimated arrival</p>
               <p className="mt-1 text-sm font-medium text-white">
-                {trackingData.eta ? formatTimestamp(trackingData.eta) : "Calculating..."}
+                {trackingData.eta ? formatTimestamp(trackingData.eta) : "In transit schedule pending"}
               </p>
             </div>
 

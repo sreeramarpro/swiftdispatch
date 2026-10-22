@@ -45,12 +45,54 @@ test.describe("03 — Customer Shipment Lifecycle & Booking", () => {
     // Search for newly created shipment
     await page.fill('input[placeholder*="Search tracking number"]', trackingNumber)
 
-    // Verify shipment appears in list
+    // Verify shipment appears in list and does not render 'Invalid Date'
     const shipmentCard = page.locator(`div:has-text("${trackingNumber}")`).first()
     await expect(shipmentCard).toBeVisible()
     await expect(shipmentCard).toContainText(/Processing/i)
+    await expect(shipmentCard).not.toContainText(/Invalid Date/i)
 
     await checkNoHorizontalOverflow()
     await captureScreenshot("03_shipments_list_verified")
+  })
+
+  test("rejects past pickup dates with inline error message", async ({
+    page,
+    captureScreenshot,
+  }) => {
+    await createAndLoginUser(page, "CUSTOMER", "date_val_cust")
+
+    await page.goto("/book")
+    await page.waitForLoadState("networkidle")
+
+    // Fill a past date
+    await page.fill('input[type="date"]', "2020-01-01")
+
+    // Expect inline error and disabled button
+    await expect(page.locator("text=Pickup date cannot be in the past")).toBeVisible()
+    const submitBtn = page.getByRole("button", { name: /confirm booking/i })
+    await expect(submitBtn).toBeDisabled()
+
+    await captureScreenshot("03_past_date_rejected")
+  })
+
+  test("calculates dynamic road-route distance and pricing breakdown", async ({
+    page,
+    captureScreenshot,
+  }) => {
+    await createAndLoginUser(page, "CUSTOMER", "quote_cust")
+
+    await page.goto("/book")
+    await page.waitForLoadState("networkidle")
+
+    // Enter Mumbai and Hyderabad
+    await page.fill('input[placeholder="e.g. Mumbai"]', "Mumbai Hub")
+    await page.fill('input[placeholder="e.g. Hyderabad"]', "Hyderabad Depot")
+
+    // Wait for road route distance and fare breakdown to populate
+    await expect(page.locator("text=702.41 km").first()).toBeVisible({ timeout: 10000 })
+    await expect(page.locator("text=Fare Breakdown")).toBeVisible()
+    await expect(page.locator("text=Verified Road Price")).toBeVisible()
+
+    await captureScreenshot("03_route_pricing_breakdown")
   })
 })
