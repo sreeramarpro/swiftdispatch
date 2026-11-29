@@ -9,10 +9,6 @@ import {
   XCircle,
 } from "lucide-react"
 
-import {
-  couriers,
-  operationalAlerts,
-} from "../data/operations"
 import { useAuth } from "../context/AuthContext"
 import { shipmentApi } from "../lib/shipmentApi"
 import { authApi } from "../lib/authApi"
@@ -390,25 +386,32 @@ export default function Admin() {
               Active Couriers
             </h2>
             <span className="font-mono text-[10px] text-neutral-400">
-              {couriers.length} REGISTERED
+              {agents.length} REGISTERED
             </span>
           </div>
 
           <div className="mt-3 divide-y divide-[#e2dfd7]">
-            {couriers.map((c) => (
-              <div key={c.id} className="py-3 flex items-center justify-between text-xs">
-                <div>
-                  <p className="font-bold text-neutral-900">{c.name}</p>
-                  <p className="font-mono text-[11px] text-neutral-500">
-                    {c.vehicle} · {c.location}
-                  </p>
+            {agents.map((c) => {
+              const assignedCount = adminShipments.filter(
+                (s) => s.assignedAgentEmail === c.email,
+              ).length
+              return (
+                <div key={c.id} className="py-3 flex items-center justify-between text-xs">
+                  <div>
+                    <p className="font-bold text-neutral-900">{c.name}</p>
+                    <p className="font-mono text-[11px] text-neutral-500">
+                      {c.email} {c.phone ? `· ${c.phone}` : ""}
+                    </p>
+                  </div>
+                  <div className="text-right font-mono text-[11px]">
+                    <span className="font-bold text-[#ea580c]">
+                      {assignedCount > 0 ? "ON DUTY" : "AVAILABLE"}
+                    </span>
+                    <p className="text-neutral-400">{assignedCount} assigned</p>
+                  </div>
                 </div>
-                <div className="text-right font-mono text-[11px]">
-                  <span className="font-bold text-[#ea580c]">{c.status}</span>
-                  <p className="text-neutral-400">{c.deliveries} deliveries ({c.completion}%)</p>
-                </div>
-              </div>
-            ))}
+              )
+            })}
           </div>
         </section>
 
@@ -423,16 +426,34 @@ export default function Admin() {
             </span>
           </div>
 
-          <div className="mt-3 divide-y divide-[#e2dfd7]">
-            {operationalAlerts.map((a) => (
-              <div key={a.id} className="py-3 flex items-start gap-2.5 text-xs">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-[#ea580c] mt-0.5" />
-                <div>
-                  <p className="font-medium text-neutral-900">{a.message}</p>
-                  <span className="font-mono text-[10px] text-neutral-400">{a.time}</span>
-                </div>
+          <div className="mt-3">
+            {adminShipments.filter((s) => (s.status || "").toUpperCase() === "CANCELLED").length === 0 ? (
+              <div className="py-6 text-center">
+                <CheckCircle2 className="mx-auto h-6 w-6 text-[#2b4c2b]" />
+                <p className="mt-2 font-mono text-xs font-bold text-neutral-800">
+                  All Systems Normal
+                </p>
+                <p className="mt-1 text-[11px] text-neutral-500">
+                  Zero telemetry warnings or dispatch exceptions logged.
+                </p>
               </div>
-            ))}
+            ) : (
+              <div className="divide-y divide-[#e2dfd7]">
+                {adminShipments
+                  .filter((s) => (s.status || "").toUpperCase() === "CANCELLED")
+                  .map((s) => (
+                    <div key={s.id} className="py-3 flex items-start gap-2.5 text-xs">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-[#ea580c] mt-0.5" />
+                      <div>
+                        <p className="font-medium text-neutral-900">Shipment {s.trackingNumber} cancelled</p>
+                        <span className="font-mono text-[10px] text-neutral-400">
+                          {s.sourceCity || s.pickupAddress} → {s.destinationCity || s.deliveryAddress}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
           </div>
         </section>
       </div>

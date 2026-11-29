@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react"
 import { Link } from "react-router-dom"
 import {
   AlertTriangle,
+  CheckCircle2,
   Download,
+  MapPin,
   Package,
   Plus,
   RefreshCw,
@@ -53,7 +55,7 @@ export default function Dashboard() {
     const onTimeRate =
       total > 0
         ? Math.round(((total - exceptions) / total) * 100)
-        : 100
+        : null
 
     const totalValue = shipments.reduce((sum, s) => sum + (Number(s.price) || Number(s.finalPrice) || 0), 0)
 
@@ -255,12 +257,16 @@ export default function Dashboard() {
           </div>
 
           <div className="mt-4 flex gap-1">
-            <span className="h-2 flex-1 rounded-sm bg-[#e2dfd7]" />
-            <span className="h-2 flex-1 rounded-sm bg-[#e2dfd7]" />
-            <span className="h-2 flex-1 rounded-sm bg-[#e2dfd7]" />
-            <span className="h-2 flex-1 rounded-sm bg-[#e2dfd7]" />
-            <span className="h-2 flex-1 rounded-sm bg-[#e2dfd7]" />
-            <span className="h-2 flex-1 rounded-sm bg-[#ea580c]" />
+            {[...Array(6)].map((_, i) => (
+              <span
+                key={i}
+                className={`h-2 flex-1 rounded-sm ${
+                  stats.total > 0 && i < Math.ceil((stats.active / stats.total) * 6)
+                    ? "bg-[#ea580c]"
+                    : "bg-[#e2dfd7]"
+                }`}
+              />
+            ))}
           </div>
         </div>
 
@@ -272,18 +278,18 @@ export default function Dashboard() {
 
           <div className="mt-3 flex items-baseline gap-2">
             <span className="text-3xl font-black tracking-tight text-[#16191d]">
-              {typeof stats.onTimeRate === "number" ? stats.onTimeRate.toFixed(1) : stats.onTimeRate}%
+              {stats.onTimeRate !== null ? `${stats.onTimeRate.toFixed(1)}%` : "—"}
             </span>
           </div>
 
           <p className="mt-1 font-mono text-[10px] uppercase text-neutral-400">
-            Target 95.0%
+            {stats.total > 0 ? "Target 95.0%" : "No consignments yet"}
           </p>
 
           <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#e2dfd7]">
             <div
-              className="h-full bg-[#2b4c2b]"
-              style={{ width: `${Math.min(stats.onTimeRate, 100)}%` }}
+              className="h-full bg-[#2b4c2b] transition-all"
+              style={{ width: `${stats.onTimeRate ?? 0}%` }}
             />
           </div>
         </div>
@@ -441,34 +447,32 @@ export default function Dashboard() {
 
           {/* Segmented Distribution Bar */}
           <div className="mt-5 flex h-3 w-full overflow-hidden rounded-sm bg-[#e2dfd7]">
-            <div
-              className="bg-[#2b4c2b] transition-all"
-              style={{
-                width: `${stats.total > 0 ? (stats.inTransit / stats.total) * 100 : 45}%`,
-              }}
-              title="In transit"
-            />
-            <div
-              className="bg-[#16191d] transition-all"
-              style={{
-                width: `${stats.total > 0 ? (stats.outForDelivery / stats.total) * 100 : 25}%`,
-              }}
-              title="Out for delivery"
-            />
-            <div
-              className="bg-[#d8d5cb] transition-all"
-              style={{
-                width: `${stats.total > 0 ? (stats.delivered / stats.total) * 100 : 20}%`,
-              }}
-              title="Delivered"
-            />
-            <div
-              className="bg-[#ea580c] transition-all"
-              style={{
-                width: `${stats.total > 0 ? (stats.exceptions / stats.total) * 100 : 10}%`,
-              }}
-              title="Exceptions"
-            />
+            {stats.total > 0 ? (
+              <>
+                <div
+                  className="bg-[#2b4c2b] transition-all"
+                  style={{ width: `${(stats.inTransit / stats.total) * 100}%` }}
+                  title="In transit"
+                />
+                <div
+                  className="bg-[#16191d] transition-all"
+                  style={{ width: `${(stats.outForDelivery / stats.total) * 100}%` }}
+                  title="Out for delivery"
+                />
+                <div
+                  className="bg-[#d8d5cb] transition-all"
+                  style={{ width: `${(stats.delivered / stats.total) * 100}%` }}
+                  title="Delivered"
+                />
+                <div
+                  className="bg-[#ea580c] transition-all"
+                  style={{ width: `${(stats.exceptions / stats.total) * 100}%` }}
+                  title="Exceptions"
+                />
+              </>
+            ) : (
+              <div className="w-full bg-[#e8e6df]" />
+            )}
           </div>
 
           {/* Breakdown List */}
@@ -479,9 +483,9 @@ export default function Dashboard() {
                 <span className="font-medium text-neutral-800">In transit</span>
               </div>
               <div className="flex items-center gap-4 font-mono">
-                <span className="font-bold text-neutral-900">{stats.inTransit || 14}</span>
+                <span className="font-bold text-neutral-900">{stats.inTransit}</span>
                 <span className="text-neutral-500">
-                  {stats.total > 0 ? Math.round((stats.inTransit / stats.total) * 100) : 58}%
+                  {stats.total > 0 ? Math.round((stats.inTransit / stats.total) * 100) : 0}%
                 </span>
               </div>
             </div>
@@ -492,9 +496,9 @@ export default function Dashboard() {
                 <span className="font-medium text-neutral-800">Out for delivery</span>
               </div>
               <div className="flex items-center gap-4 font-mono">
-                <span className="font-bold text-neutral-900">{stats.outForDelivery || 4}</span>
+                <span className="font-bold text-neutral-900">{stats.outForDelivery}</span>
                 <span className="text-neutral-500">
-                  {stats.total > 0 ? Math.round((stats.outForDelivery / stats.total) * 100) : 17}%
+                  {stats.total > 0 ? Math.round((stats.outForDelivery / stats.total) * 100) : 0}%
                 </span>
               </div>
             </div>
@@ -505,9 +509,9 @@ export default function Dashboard() {
                 <span className="font-medium text-neutral-800">Delivered</span>
               </div>
               <div className="flex items-center gap-4 font-mono">
-                <span className="font-bold text-neutral-900">{stats.delivered || 6}</span>
+                <span className="font-bold text-neutral-900">{stats.delivered}</span>
                 <span className="text-neutral-500">
-                  {stats.total > 0 ? Math.round((stats.delivered / stats.total) * 100) : 25}%
+                  {stats.total > 0 ? Math.round((stats.delivered / stats.total) * 100) : 0}%
                 </span>
               </div>
             </div>
@@ -518,9 +522,9 @@ export default function Dashboard() {
                 <span className="font-medium text-neutral-800">Exceptions</span>
               </div>
               <div className="flex items-center gap-4 font-mono">
-                <span className="font-bold text-neutral-900">{stats.exceptions || 1}</span>
+                <span className="font-bold text-neutral-900">{stats.exceptions}</span>
                 <span className="text-neutral-500">
-                  {stats.total > 0 ? Math.round((stats.exceptions / stats.total) * 100) : 4}%
+                  {stats.total > 0 ? Math.round((stats.exceptions / stats.total) * 100) : 0}%
                 </span>
               </div>
             </div>
@@ -539,38 +543,47 @@ export default function Dashboard() {
               </h2>
             </div>
 
-            <span className="rounded border border-[#fed7aa] bg-[#fff1eb] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-[#c2410c]">
-              2 Open
+            <span
+              className={`rounded border px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                stats.exceptions > 0
+                  ? "border-[#fed7aa] bg-[#fff1eb] text-[#c2410c]"
+                  : "border-[#cbdac9] bg-[#ecf2ea] text-[#2b4c2b]"
+              }`}
+            >
+              {stats.exceptions > 0 ? `${stats.exceptions} Open` : "0 Open"}
             </span>
           </div>
 
-          <div className="mt-4 space-y-3">
-            <div className="border-l-2 border-[#ea580c] pl-3.5 py-1">
-              <div className="flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
-                <span className="font-bold text-[#c2410c]">EX-311 · CRITICAL</span>
-                <span>08:42</span>
-              </div>
-              <p className="mt-1 text-xs font-bold text-neutral-900">
-                Documentation inspection at checkpoint hub
+          {stats.exceptions === 0 ? (
+            <div className="mt-4 flex flex-col items-center justify-center rounded-md border border-dashed border-[#e2dfd7] bg-[#fcfbf9] p-7 text-center">
+              <CheckCircle2 className="h-6 w-6 text-[#2b4c2b]" />
+              <p className="mt-2 font-mono text-xs font-bold text-neutral-800">
+                Zero Operational Exceptions
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-neutral-600">
-                SD-48207-SIN · Road-transit clearance pending secondary validation
+              <p className="mt-1 text-[11px] text-neutral-500">
+                All dispatches, waypoints, and transit nodes functioning normally.
               </p>
             </div>
-
-            <div className="border-l-2 border-[#f97316] pl-3.5 py-1">
-              <div className="flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
-                <span className="font-bold text-[#ea580c]">EX-309 · HIGH</span>
-                <span>07:15</span>
-              </div>
-              <p className="mt-1 text-xs font-bold text-neutral-900">
-                Driver mandatory rest cycle at NH-44 corridor
-              </p>
-              <p className="mt-0.5 font-mono text-[11px] text-neutral-600">
-                SD-48199-ANR · Scheduled 6h rest, ETA adjusted +2h
-              </p>
+          ) : (
+            <div className="mt-4 space-y-3">
+              {shipments
+                .filter((s) => (s.status || "").toUpperCase() === "CANCELLED")
+                .map((s) => (
+                  <div key={s.id} className="border-l-2 border-[#ea580c] pl-3.5 py-1">
+                    <div className="flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
+                      <span className="font-bold text-[#c2410c]">EX-{s.id} · CANCELLED</span>
+                      <span>{formatTimestamp(s.createdAt)}</span>
+                    </div>
+                    <p className="mt-1 text-xs font-bold text-neutral-900">
+                      Consignment {s.trackingNumber} cancelled
+                    </p>
+                    <p className="mt-0.5 font-mono text-[11px] text-neutral-600">
+                      {s.sourceCity || s.pickupAddress} → {s.destinationCity || s.deliveryAddress}
+                    </p>
+                  </div>
+                ))}
             </div>
-          </div>
+          )}
         </div>
       </div>
 
@@ -587,57 +600,49 @@ export default function Dashboard() {
           </div>
 
           <span className="font-mono text-[10px] uppercase tracking-wider text-neutral-400">
-            SCHEMATIC · NOT TO SCALE
+            {shipments.length > 0 ? "SCHEMATIC · ACTIVE CORRIDORS" : "ZERO ACTIVE CORRIDORS"}
           </span>
         </div>
 
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          {/* Schematic 1 */}
-          <div className="rounded border border-[#e2dfd7] bg-[#fcfbf9] p-4">
-            <div className="flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
-              <span>Road Corridor</span>
-              <span className="font-bold text-neutral-900">62%</span>
-            </div>
-
-            <div className="mt-3 flex items-center justify-between text-lg font-black tracking-tight text-neutral-900">
-              <span>MUM</span>
-              <div className="flex-1 mx-4 flex items-center">
-                <div className="h-0.5 flex-1 bg-neutral-300" />
-                <span className="mx-1 text-[#ea580c]">◆</span>
-                <div className="h-0.5 flex-1 bg-neutral-300" />
-              </div>
-              <span>HYD</span>
-            </div>
-
-            <div className="mt-3 flex items-center justify-between border-t border-[#e2dfd7] pt-2 text-xs">
-              <span className="text-neutral-600">SwiftDispatch Express Fleet</span>
-              {getStatusBadge("In Transit")}
-            </div>
+        {shipments.length === 0 ? (
+          <div className="mt-4 flex flex-col items-center justify-center rounded-md border border-dashed border-[#e2dfd7] bg-[#fcfbf9] p-8 text-center">
+            <MapPin className="h-6 w-6 text-neutral-400" />
+            <p className="mt-2 font-mono text-xs font-bold text-neutral-800">
+              No Transit Routes in Motion
+            </p>
+            <p className="mt-1 text-[11px] text-neutral-500">
+              Corridor navigation links and active road schematics will generate here once shipments are booked.
+            </p>
           </div>
+        ) : (
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            {shipments.slice(0, 2).map((s) => (
+              <div key={s.id} className="rounded border border-[#e2dfd7] bg-[#fcfbf9] p-4">
+                <div className="flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
+                  <span>{s.distanceKm ? `${s.distanceKm} km Route` : "Road Corridor"}</span>
+                  <span className="font-bold text-neutral-900">{s.trackingNumber}</span>
+                </div>
 
-          {/* Schematic 2 */}
-          <div className="rounded border border-[#e2dfd7] bg-[#fcfbf9] p-4">
-            <div className="flex items-center justify-between font-mono text-[10px] uppercase text-neutral-500">
-              <span>Interstate Corridor</span>
-              <span className="font-bold text-neutral-900">78%</span>
-            </div>
+                <div className="mt-3 flex items-center justify-between text-base sm:text-lg font-black tracking-tight text-neutral-900">
+                  <span>{(s.sourceCity || s.pickupAddress || "Origin").toUpperCase()}</span>
+                  <div className="flex-1 mx-4 flex items-center">
+                    <div className="h-0.5 flex-1 bg-neutral-300" />
+                    <span className="mx-1 text-[#ea580c]">◆</span>
+                    <div className="h-0.5 flex-1 bg-neutral-300" />
+                  </div>
+                  <span>{(s.destinationCity || s.deliveryAddress || "Destination").toUpperCase()}</span>
+                </div>
 
-            <div className="mt-3 flex items-center justify-between text-lg font-black tracking-tight text-neutral-900">
-              <span>BLR</span>
-              <div className="flex-1 mx-4 flex items-center">
-                <div className="h-0.5 flex-1 bg-neutral-300" />
-                <span className="mx-1 text-[#ea580c]">◆</span>
-                <div className="h-0.5 flex-1 bg-neutral-300" />
+                <div className="mt-3 flex items-center justify-between border-t border-[#e2dfd7] pt-2 text-xs">
+                  <span className="text-neutral-600 font-mono text-[11px]">
+                    {s.assignedAgentName || "SwiftDispatch Fleet"}
+                  </span>
+                  {getStatusBadge(s.status)}
+                </div>
               </div>
-              <span>MAA</span>
-            </div>
-
-            <div className="mt-3 flex items-center justify-between border-t border-[#e2dfd7] pt-2 text-xs">
-              <span className="text-neutral-600">AeroCargo Logistics</span>
-              {getStatusBadge("In Transit")}
-            </div>
+            ))}
           </div>
-        </div>
+        )}
       </div>
     </div>
   )
