@@ -1,0 +1,177 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: swiftdispatch-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-root}
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./backend/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  eureka-server:
+    build:
+      context: ./backend/eureka-server
+      dockerfile: Dockerfile
+    container_name: swiftdispatch-eureka
+    restart: always
+    ports:
+      - "8761:8761"
+    environment:
+      PORT: 8761
+
+  auth-service:
+    build:
+      context: ./backend/auth-service
+      dockerfile: Dockerfile
+    container_name: swiftdispatch-auth
+    restart: always
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+    environment:
+      PORT: 8081
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: swift_auth
+      DB_USERNAME: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-root}
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka/
+
+  shipment-service:
+    build:
+      context: ./backend/shipment-service
+      dockerfile: Dockerfile
+    container_name: swiftdispatch-shipment
+    restart: always
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+    environment:
+      PORT: 8082
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: swift_shipment
+      DB_USERNAME: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-root}
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka/
+
+  tracking-service:
+    build:
+      context: ./backend/tracking-service
+      dockerfile: Dockerfile
+    container_name: swiftdispatch-tracking
+    restart: always
+    ports:
+      - "8083:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+    environment:
+      PORT: 8083
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: swift_tracking
+      DB_USERNAME: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-root}
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka/
+
+  notification-service:
+    build:
+      context: ./backend/notification-service
+      dockerfile: Dockerfile
+    container_name: swiftdispatch-notification
+    restart: always
+    ports:
+      - "8084:8084"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+    environment:
+      PORT: 8084
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: swift_notification
+      DB_USERNAME: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-root}
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka/
+
+  pod-service:
+    build:
+      context: ./backend/pod-service
+      dockerfile: Dockerfile
+    container_name: swiftdispatch-pod
+    restart: always
+    ports:
+      - "8086:8086"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      eureka-server:
+        condition: service_started
+      shipment-service:
+        condition: service_started
+      tracking-service:
+        condition: service_started
+      notification-service:
+        condition: service_started
+    environment:
+      PORT: 8086
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: swift_pod
+      DB_USERNAME: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-root}
+      SERVICES_SHIPMENT_URL: http://shipment-service:8082
+      SERVICES_TRACKING_URL: http://tracking-service:8083
+      SERVICES_NOTIFICATION_URL: http://notification-service:8084
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka/
+
+  api-gateway:
+    build:
+      context: ./backend/api-gateway
+      dockerfile: Dockerfile
+    container_name: swiftdispatch-gateway
+    restart: always
+    ports:
+      - "8085:8085"
+    depends_on:
+      - eureka-server
+      - auth-service
+      - shipment-service
+      - tracking-service
+      - notification-service
+      - pod-service
+    environment:
+      PORT: 8085
+      EUREKA_SERVER_URL: http://eureka-server:8761/eureka/
+      AUTH_SERVICE_URL: http://auth-service:8081
+      SHIPMENT_SERVICE_URL: http://shipment-service:8082
+      TRACKING_SERVICE_URL: http://tracking-service:8083
+      NOTIFICATION_SERVICE_URL: http://notification-service:8084
+      POD_SERVICE_URL: http://pod-service:8086
+
+volumes:
+  pgdata:

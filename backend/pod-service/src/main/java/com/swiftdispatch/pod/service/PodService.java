@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 
@@ -45,6 +46,15 @@ public class PodService {
 
     private final ConcurrentHashMap<String, OtpRecord> otpStore = new ConcurrentHashMap<>();
 
+    @Value("${services.shipment.url:http://localhost:8082}")
+    private String shipmentServiceUrl;
+
+    @Value("${services.tracking.url:http://localhost:8083}")
+    private String trackingServiceUrl;
+
+    @Value("${services.notification.url:http://localhost:8084}")
+    private String notificationServiceUrl;
+
     public PodService(PodRepository repository) {
         this.repository = repository;
         this.restClient = RestClient.create();
@@ -65,7 +75,7 @@ public class PodService {
             notif.put("message", "SwiftDispatch delivery OTP for " + cleanTn + " is " + code + ". Valid for 5 minutes.");
             notif.put("type", "SMS");
             restClient.post()
-                    .uri("http://localhost:8084/notifications")
+                    .uri(notificationServiceUrl + "/notifications")
                     .body(notif)
                     .retrieve()
                     .toBodilessEntity();
@@ -166,7 +176,7 @@ public class PodService {
                 Map<String, Object> update = new HashMap<>();
                 update.put("status", "DELIVERED");
                 restClient.put()
-                        .uri("http://localhost:8082/shipments/" + tn.trim())
+                        .uri(shipmentServiceUrl + "/shipments/" + tn.trim())
                         .body(update)
                         .retrieve()
                         .toBodilessEntity();
@@ -182,7 +192,7 @@ public class PodService {
                 event.put("status", "DELIVERED");
                 event.put("location", "Delivered to " + (pod.getReceiverName() != null ? pod.getReceiverName() : "Receiver"));
                 restClient.post()
-                        .uri("http://localhost:8083/tracking/update")
+                        .uri(trackingServiceUrl + "/tracking/update")
                         .body(event)
                         .retrieve()
                         .toBodilessEntity();
