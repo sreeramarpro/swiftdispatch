@@ -1,0 +1,28 @@
+$kind: http-request
+description: Creates a new customer account. Account is created in an unverified state and an email verification token is dispatched.
+url: "{{baseUrl}}/auth/register"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "name": "Alice Customer",
+      "email": "{{customerEmail}}",
+      "password": "{{customerPassword}}",
+      "role": "CUSTOMER"
+    }
+scripts:
+  - type: beforeRequest
+    code: |-
+      const unique = Date.now().toString().slice(-5);
+      pm.collectionVariables.set('customerEmail', `alice.${unique}@swiftdispatch.com`);
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200 or 201', function () {
+          pm.expect([200, 201]).to.include(pm.response.code);
+      });
+    language: text/javascript
+order: 2000

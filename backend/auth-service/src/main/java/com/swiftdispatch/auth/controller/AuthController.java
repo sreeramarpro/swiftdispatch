@@ -1,16 +1,15 @@
 package com.swiftdispatch.auth.controller;
 
+import java.util.List;
+import java.util.Map;
+
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import com.swiftdispatch.auth.dto.AuthResponse;
 import com.swiftdispatch.auth.dto.LoginRequest;
-import com.swiftdispatch.auth.dto.RegisterRequest;
-import com.swiftdispatch.auth.dto.UserResponse;
+import com.swiftdispatch.auth.entity.User;
 import com.swiftdispatch.auth.service.AuthService;
-
-import jakarta.validation.Valid;
 
 @RestController
 @RequestMapping("/auth")
@@ -23,22 +22,58 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<UserResponse> register(
-            @Valid @RequestBody RegisterRequest request,
-            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+    public ResponseEntity<?> register(
+            @RequestBody User user) {
 
-        UserResponse user = authService.register(request, authHeader);
-        return ResponseEntity.status(HttpStatus.CREATED).body(user);
+        try {
+            String message = authService.register(user);
+            return ResponseEntity.ok(
+                Map.of(
+                    "message", message
+                )
+            );
+        } catch (Exception e) {
+            return ResponseEntity
+                    .status(HttpStatus.BAD_REQUEST)
+                    .body(
+                        Map.of(
+                            "message",
+                            e.getMessage()
+                        )
+                    );
+        }
     }
 
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(
-            @Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<?> login(
+            @RequestBody LoginRequest request) {
 
-        AuthResponse authResponse = authService.login(
+        try {
+            String token = authService.login(
                 request.getEmail(),
                 request.getPassword()
-        );
-        return ResponseEntity.ok(authResponse);
+            );
+
+            return ResponseEntity.ok(
+                Map.of(
+                    "message", "Login successful",
+                    "token", token
+                )
+            );
+        } catch (Exception e) {
+            return ResponseEntity
+                    .status(HttpStatus.UNAUTHORIZED)
+                    .body(
+                        Map.of(
+                            "message",
+                            e.getMessage()
+                        )
+                    );
+        }
+    }
+
+    @GetMapping("/users")
+    public ResponseEntity<List<User>> getUsers(@RequestParam(required = false) String role) {
+        return ResponseEntity.ok(authService.getUsers(role));
     }
 }

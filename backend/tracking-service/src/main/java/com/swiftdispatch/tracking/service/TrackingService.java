@@ -1,142 +1,120 @@
 package com.swiftdispatch.tracking.service;
 
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Locale;
+import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
 
-import com.swiftdispatch.tracking.client.ShipmentAssignment;
-import com.swiftdispatch.tracking.client.ShipmentAssignmentValidator;
-import com.swiftdispatch.tracking.dto.PublicTrackingEventMessage;
-import com.swiftdispatch.tracking.dto.PublicTrackingResponse;
-import com.swiftdispatch.tracking.dto.TrackingEventResponse;
-import com.swiftdispatch.tracking.dto.UpdateTrackingRequest;
 import com.swiftdispatch.tracking.entity.TrackingEvent;
-import com.swiftdispatch.tracking.exception.AccessDeniedException;
-import com.swiftdispatch.tracking.exception.InvalidStatusTransitionException;
-import com.swiftdispatch.tracking.exception.ShipmentNotFoundException;
 import com.swiftdispatch.tracking.repository.TrackingRepository;
-import com.swiftdispatch.tracking.security.AuthenticatedUser;
 
 @Service
 public class TrackingService {
 
+    private static final Logger log = LoggerFactory.getLogger(TrackingService.class);
+
+    private static final Map<String, double[]> KNOWN_COORDS = new HashMap<>();
+    static {
+        KNOWN_COORDS.put("mumbai", new double[]{19.0760, 72.8777});
+        KNOWN_COORDS.put("delhi", new double[]{28.6139, 77.2090});
+        KNOWN_COORDS.put("bangalore", new double[]{12.9716, 77.5946});
+        KNOWN_COORDS.put("bengaluru", new double[]{12.9716, 77.5946});
+        KNOWN_COORDS.put("hyderabad", new double[]{17.3850, 78.4867});
+        KNOWN_COORDS.put("chennai", new double[]{13.0827, 80.2707});
+        KNOWN_COORDS.put("kolkata", new double[]{22.5726, 88.3639});
+        KNOWN_COORDS.put("pune", new double[]{18.5204, 73.8567});
+        KNOWN_COORDS.put("ahmedabad", new double[]{23.0225, 72.5714});
+        KNOWN_COORDS.put("jaipur", new double[]{26.9124, 75.7873});
+        KNOWN_COORDS.put("kochi", new double[]{9.9312, 76.2673});
+    }
+
     private final TrackingRepository repository;
-    private final SimpMessagingTemplate messagingTemplate;
-    private final ShipmentAssignmentValidator assignmentValidator;
+    private final RestClient restClient;
 
-    public TrackingService(TrackingRepository repository) {
-        this(repository, null, null);
-    }
-
-    public TrackingService(TrackingRepository repository, SimpMessagingTemplate messagingTemplate) {
-        this(repository, messagingTemplate, null);
-    }
-
-    @Autowired
     public TrackingService(
-            TrackingRepository repository,
-            @Autowired(required = false) SimpMessagingTemplate messagingTemplate,
-            @Autowired(required = false) ShipmentAssignmentValidator assignmentValidator) {
+            TrackingRepository repository) {
+
         this.repository = repository;
-        this.messagingTemplate = messagingTemplate;
-        this.assignmentValidator = assignmentValidator;
+        this.restClient = RestClient.builder().build();
     }
 
-    public TrackingEventResponse updateLocation(UpdateTrackingRequest request, AuthenticatedUser user) {
-        if (user == null || (!user.isCourier() && !user.isAdmin())) {
-            throw new AccessDeniedException("Only couriers or dispatchers can submit tracking event updates");
-        }
+    public TrackingEvent updateLocation(
+            TrackingEvent event) {
 
-        if (request.getTrackingNumber() == null || request.getTrackingNumber().trim().isEmpty()) {
-            throw new ShipmentNotFoundException("Tracking number must be provided");
-        }
-
-        String trackingNumber = request.getTrackingNumber().trim().toUpperCase();
-
-        if (assignmentValidator != null) {
-            ShipmentAssignment assignment = assignmentValidator.getAssignment(trackingNumber);
-            if (assignment == null || !assignment.exists()) {
-                throw new ShipmentNotFoundException("Shipment not found with tracking number: " + trackingNumber);
-            }
-
-            if (!assignment.eligible()) {
-                throw new InvalidStatusTransitionException("Cannot submit tracking updates for delivered or cancelled shipment: " + trackingNumber);
-            }
-
-            if (user.isCourier()) {
-                if (assignment.assignedCourierId() == null) {
-                    throw new AccessDeniedException("Shipment is not assigned to any courier");
-                }
-                if (!assignment.assignedCourierId().equals(user.getUserId())) {
-                    throw new AccessDeniedException("Courier is not authorized to submit updates for this shipment");
-                }
-            }
-        }
-
-        TrackingEvent event = new TrackingEvent();
-        event.setTrackingNumber(trackingNumber);
-        event.setLatitude(request.getLatitude());
-        event.setLongitude(request.getLongitude());
-        event.setLocation(request.getLocation().trim());
-        event.setStatus(request.getStatus().trim());
-        event.setTimestamp(LocalDateTime.now());
-
-        TrackingEvent saved = repository.save(event);
-        broadcastTrackingEvent(saved);
-        return TrackingEventResponse.fromEntity(saved);
-    }
-
-    public void broadcastTrackingEvent(TrackingEvent event) {
-        if (messagingTemplate != null && event != null && event.getTrackingNumber() != null) {
-            PublicTrackingEventMessage message = new PublicTrackingEventMessage(
-                    event.getTrackingNumber(),
-                    event.getLatitude(),
-                    event.getLongitude(),
-                    event.getLocation(),
-                    event.getStatus(),
-                    event.getTimestamp()
-            );
-            messagingTemplate.convertAndSend("/topic/tracking/" + event.getTrackingNumber(), message);
-        }
-    }
-
-    public TrackingEvent updateLocation(TrackingEvent event) {
         if (event.getTimestamp() == null) {
             event.setTimestamp(LocalDateTime.now());
         }
+
+        // Auto populate coordinates if location is known city and coords are missing
+        if ((event.getLatitude() == null || event.getLongitude() == null) && event.getLocation() != null) {
+            String locLower = event.getLocation().trim().toLowerCase(Locale.ROOT);
+            for (Map.Entry<String, double[]> entry : KNOWN_COORDS.entrySet()) {
+                if (locLower.contains(entry.getKey())) {
+                    event.setLatitude(entry.getValue()[0]);
+                    event.setLongitude(entry.getValue()[1]);
+                    break;
+                }
+            }
+        }
+
         return repository.save(event);
     }
 
-    public PublicTrackingResponse getPublicTrackingSummary(String trackingNumber) {
-        String normalizedTracking = trackingNumber != null ? trackingNumber.trim().toUpperCase() : "";
-        List<TrackingEvent> events = repository.findByTrackingNumberOrderByTimestampDescIdDesc(normalizedTracking);
+    public List<TrackingEvent> getTrackingHistory(
+            String trackingNumber) {
 
-        List<TrackingEventResponse> history = events.stream()
-                .map(TrackingEventResponse::fromEntity)
-                .collect(Collectors.toList());
+        List<TrackingEvent> events = repository
+                .findByTrackingNumberOrderByTimestampDesc(
+                        trackingNumber
+                );
 
-        String latestStatus = !events.isEmpty() ? events.get(0).getStatus() : "Processing";
-        String latestLocation = !events.isEmpty() ? events.get(0).getLocation() : "Origin Distribution Hub";
-        Double latestLat = !events.isEmpty() ? events.get(0).getLatitude() : null;
-        Double latestLng = !events.isEmpty() ? events.get(0).getLongitude() : null;
-        LocalDateTime lastUpdated = !events.isEmpty() ? events.get(0).getTimestamp() : LocalDateTime.now();
+        if (!events.isEmpty()) {
+            return events;
+        }
 
-        return new PublicTrackingResponse(
-                normalizedTracking,
-                latestStatus,
-                latestLocation,
-                latestLat,
-                latestLng,
-                lastUpdated,
-                history
-        );
-    }
+        // Fallback: if no events recorded yet, query shipment-service and auto-seed initial event
+        try {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> shipment = restClient.get()
+                    .uri("http://localhost:8082/shipments/{trackingNumber}", trackingNumber)
+                    .retrieve()
+                    .body(Map.class);
 
-    public List<TrackingEvent> getTrackingHistory(String trackingNumber) {
-        return repository.findByTrackingNumberOrderByTimestampDescIdDesc(trackingNumber);
+            if (shipment != null) {
+                TrackingEvent initial = new TrackingEvent();
+                initial.setTrackingNumber(trackingNumber);
+                String status = (String) shipment.getOrDefault("status", "BOOKED");
+                initial.setStatus(status);
+
+                String city = (String) shipment.get("sourceCity");
+                if (city == null || city.isEmpty()) {
+                    city = (String) shipment.get("pickupAddress");
+                }
+                initial.setLocation(city != null ? city : "Origin Distribution Facility");
+                initial.setTimestamp(LocalDateTime.now());
+
+                if (city != null) {
+                    double[] coords = KNOWN_COORDS.get(city.trim().toLowerCase(Locale.ROOT));
+                    if (coords != null) {
+                        initial.setLatitude(coords[0]);
+                        initial.setLongitude(coords[1]);
+                    }
+                }
+
+                repository.save(initial);
+                log.info("Auto-seeded initial tracking event for shipment {}", trackingNumber);
+                return List.of(initial);
+            }
+        } catch (Exception e) {
+            log.debug("No shipment found in shipment-service for {}: {}", trackingNumber, e.getMessage());
+        }
+
+        return events;
     }
 }

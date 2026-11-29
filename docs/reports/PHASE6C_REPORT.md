@@ -69,7 +69,7 @@ During Step 1 of the audit, all Phase 6B components were inspected against threa
 - **Vulnerability:** If an attacker bypassed the Gateway or connected directly to the internal container network on port 8082, `shipment-service` did not independently verify the caller's inter-service authority.
 - **Remediation in `shipment-service`:**
   Created [`InternalAuthInterceptor.java`](file:///C:/Users/ayith/Downloads/BACKEND/shipment-service/src/main/java/com/swiftdispatch/shipment/security/InternalAuthInterceptor.java) and registered it in [`WebMvcConfig.java`](file:///C:/Users/ayith/Downloads/BACKEND/shipment-service/src/main/java/com/swiftdispatch/shipment/config/WebMvcConfig.java) for path pattern `/shipments/internal/**`.
-  The interceptor validates the `X-Internal-Secret` header against `${INTERNAL_SERVICE_KEY:swiftdispatch-internal-secret-2026}`. Unauthenticated or invalid calls immediately receive **HTTP 403 Forbidden**.
+  The interceptor validates the `X-Internal-Secret` header against the external environment variable `INTERNAL_SERVICE_KEY`. Unauthenticated or invalid calls immediately receive **HTTP 403 Forbidden**.
 - **Tracking Service Integration:**
   Updated [`HttpShipmentAssignmentValidator.java`](file:///C:/Users/ayith/Downloads/BACKEND/tracking-service/src/main/java/com/swiftdispatch/tracking/client/HttpShipmentAssignmentValidator.java) to supply `X-Internal-Secret` on all outbound RestClient queries to `shipment-service`.
 

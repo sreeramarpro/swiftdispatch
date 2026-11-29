@@ -1,28 +1,18 @@
 import { apiClient } from "./apiClient"
 import type {
   CreateShipmentRequest,
-  PricingQuoteRequest,
-  PricingQuoteResponse,
+  QuoteResponse,
   ShipmentResponse,
-  ShipmentStatus,
 } from "../types/api"
 
 export const shipmentApi = {
-  getQuote(request: PricingQuoteRequest): Promise<PricingQuoteResponse> {
-    return apiClient.post<PricingQuoteResponse>("/shipments/quote", request)
-  },
-
   getAll(): Promise<ShipmentResponse[]> {
     return apiClient.get<ShipmentResponse[]>("/shipments")
   },
 
-  getById(id: number): Promise<ShipmentResponse> {
-    return apiClient.get<ShipmentResponse>(`/shipments/${id}`)
-  },
-
   getByTrackingNumber(trackingNumber: string): Promise<ShipmentResponse> {
     return apiClient.get<ShipmentResponse>(
-      `/shipments/by-tracking/${encodeURIComponent(trackingNumber)}`,
+      `/shipments/${encodeURIComponent(trackingNumber)}`,
     )
   },
 
@@ -30,37 +20,52 @@ export const shipmentApi = {
     return apiClient.post<ShipmentResponse>("/shipments", request)
   },
 
-  updateStatus(
-    id: number,
-    status: ShipmentStatus,
-  ): Promise<ShipmentResponse> {
-    return apiClient.patch<ShipmentResponse>(`/shipments/${id}/status`, {
-      status,
-    })
+  update(trackingNumber: string, data: Partial<CreateShipmentRequest>): Promise<ShipmentResponse> {
+    return apiClient.put<ShipmentResponse>(
+      `/shipments/${encodeURIComponent(trackingNumber)}`,
+      data,
+    )
   },
 
+  delete(trackingNumber: string): Promise<void> {
+    return apiClient.delete<void>(`/shipments/${encodeURIComponent(trackingNumber)}`)
+  },
+
+  getQuote(source: string, destination: string, weight = 1.0): Promise<QuoteResponse> {
+    return apiClient.get<QuoteResponse>(
+      `/shipments/quote?source=${encodeURIComponent(source)}&destination=${encodeURIComponent(destination)}&weight=${weight}`,
+    )
+  },
+
+  getByAgent(agentEmail: string): Promise<ShipmentResponse[]> {
+    return apiClient.get<ShipmentResponse[]>(
+      `/shipments/agent/${encodeURIComponent(agentEmail)}`,
+    )
+  },
+
+  assignAgent(
+    trackingNumber: string,
+    agentEmail: string,
+    agentName?: string,
+    agentId?: number,
+  ): Promise<ShipmentResponse> {
+    return apiClient.put<ShipmentResponse>(
+      `/shipments/${encodeURIComponent(trackingNumber)}/assign`,
+      { agentEmail, agentName, agentId },
+    )
+  },
+
+  // Backward compatibility alias for Admin page
   assignCourier(
     id: number,
     courierId: number | null,
     courierName?: string | null,
   ): Promise<ShipmentResponse> {
-    return apiClient.patch<ShipmentResponse>(`/shipments/${id}/assign`, {
-      courierId,
-      courierName,
+    return apiClient.get<ShipmentResponse>(`/shipments/${id}`).then((s) => {
+      if (courierName && s.trackingNumber) {
+        return shipmentApi.assignAgent(s.trackingNumber, `${courierName.toLowerCase().replace(/\s+/g, "")}@swiftdispatch.com`, courierName, courierId || undefined)
+      }
+      return { ...s, assignedCourierId: courierId, assignedCourierName: courierName || null }
     })
-  },
-
-  assignCourierByTrackingNumber(
-    trackingNumber: string,
-    courierId: number | null,
-    courierName?: string | null,
-  ): Promise<ShipmentResponse> {
-    return apiClient.patch<ShipmentResponse>(
-      `/shipments/by-tracking/${encodeURIComponent(trackingNumber)}/assign`,
-      {
-        courierId,
-        courierName,
-      },
-    )
   },
 }

@@ -1,0 +1,26 @@
+$kind: http-request
+description: Admin assigns the shipment to Courier Alpha.
+url: "{{baseUrl}}/shipments/{{shipmentId}}/assign"
+method: PATCH
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{adminToken}}
+body:
+  type: text
+  content: |-
+    {
+      "courierId": {{courierId}},
+      "courierName": "Courier Alpha"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Courier assigned successfully', function () {
+          pm.response.to.have.status(200);
+      });
+      const json = pm.response.json();
+      pm.test('Assigned courier matches courierId', function () {
+          pm.expect(json.assignedCourierId).to.eql(parseInt(pm.collectionVariables.get('courierId')));
+      });
+    language: text/javascript
+order: 2000

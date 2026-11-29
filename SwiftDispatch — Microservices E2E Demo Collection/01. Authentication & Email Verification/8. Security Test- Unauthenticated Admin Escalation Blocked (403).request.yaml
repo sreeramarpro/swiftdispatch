@@ -1,0 +1,24 @@
+$kind: http-request
+name: "8. Security Test: Unauthenticated Admin Escalation Blocked (403)"
+description: Security verification demonstrating that public registration cannot escalate privileges to ADMIN.
+url: "{{baseUrl}}/auth/register"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "name": "Rogue Admin",
+      "email": "hacker@swiftdispatch.com",
+      "password": "Password123!",
+      "role": "ADMIN"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Unauthenticated ADMIN creation rejected with 403 Forbidden', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 8000

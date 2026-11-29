@@ -1,381 +1,232 @@
 package com.swiftdispatch.shipment.service;
 
-import java.security.SecureRandom;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
+import java.util.HashMap;
 import java.util.List;
-import java.util.stream.Collectors;
+import java.util.Map;
+import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
 
-import com.swiftdispatch.shipment.dto.AssignCourierRequest;
-import com.swiftdispatch.shipment.dto.CreateShipmentRequest;
-import com.swiftdispatch.shipment.dto.PricingQuoteRequest;
-import com.swiftdispatch.shipment.dto.PricingQuoteResponse;
-import com.swiftdispatch.shipment.dto.ShipmentAssignmentResponse;
-import com.swiftdispatch.shipment.dto.ShipmentResponse;
-import com.swiftdispatch.shipment.dto.UpdateShipmentStatusRequest;
 import com.swiftdispatch.shipment.entity.Shipment;
-import com.swiftdispatch.shipment.exception.AccessDeniedException;
-import com.swiftdispatch.shipment.exception.InvalidShipmentDateException;
-import com.swiftdispatch.shipment.exception.InvalidStatusTransitionException;
-import com.swiftdispatch.shipment.exception.ShipmentNotFoundException;
 import com.swiftdispatch.shipment.repository.ShipmentRepository;
-import com.swiftdispatch.shipment.security.AuthenticatedUser;
-import com.swiftdispatch.shipment.service.pricing.PricingService;
 
 @Service
 public class ShipmentService {
 
-    public static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Kolkata");
+    private static final Logger log = LoggerFactory.getLogger(ShipmentService.class);
 
     private final ShipmentRepository repository;
-    private final PricingService pricingService;
-    private final SecureRandom random = new SecureRandom();
+    private final CityPricingService cityPricingService;
+    private final RestClient restClient;
 
-    public ShipmentService(ShipmentRepository repository, PricingService pricingService) {
+    public ShipmentService(
+            ShipmentRepository repository,
+            CityPricingService cityPricingService) {
+
         this.repository = repository;
-        this.pricingService = pricingService;
+        this.cityPricingService = cityPricingService;
+        this.restClient = RestClient.builder().build();
     }
 
-    public PricingQuoteResponse calculateQuote(PricingQuoteRequest request) {
-        return pricingService.calculateQuote(
-                request.getPickupAddress(),
-                request.getDeliveryAddress(),
-                request.getWeight(),
-                request.getSpeed()
-        );
-    }
-
-    public String validateAndNormalizePickupDate(String pickupDate) {
-        LocalDate today = LocalDate.now(BUSINESS_ZONE);
-        if (pickupDate == null || pickupDate.trim().isEmpty()) {
-            return today.toString();
-        }
-
-        String trimmed = pickupDate.trim();
-        LocalDate parsed;
-        try {
-            parsed = LocalDate.parse(trimmed, DateTimeFormatter.ISO_LOCAL_DATE);
-        } catch (DateTimeParseException e) {
-            throw new InvalidShipmentDateException("Invalid pickup date format. Expected YYYY-MM-DD: " + pickupDate);
-        }
-
-        if (parsed.isBefore(today)) {
-            throw new InvalidShipmentDateException("Pickup date cannot be in the past. Requested: " + pickupDate + ", Current business date: " + today);
-        }
-
-        return parsed.toString();
-    }
-
-    public ShipmentResponse createShipment(CreateShipmentRequest request, AuthenticatedUser user) {
-        Shipment shipment = new Shipment();
-
-        // Safe tracking number matching frontend convention SD-xxxxx
-        String trackingNumber = "SD-" + (10000 + random.nextInt(90000));
-        while (repository.findByTrackingNumber(trackingNumber).isPresent()) {
-            trackingNumber = "SD-" + (10000 + random.nextInt(90000));
-        }
-
-        // Validate requested pickup date against business timezone
-        String validatedPickupDate = validateAndNormalizePickupDate(request.getPickupDate());
-
-        // Calculate authoritative server-side road route distance & fare
-        PricingQuoteResponse quote = pricingService.calculateQuote(
-                request.getPickupAddress(),
-                request.getDeliveryAddress(),
-                request.getWeight(),
-                request.getSpeed()
-        );
-
+    public Shipment createShipment(Shipment shipment) {
+        String trackingNumber = "SD" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         shipment.setTrackingNumber(trackingNumber);
-        shipment.setCustomerId(user.getUserId());
-        shipment.setSenderName(request.getSenderName().trim());
-        shipment.setSenderPhone(request.getSenderPhone());
-        shipment.setPickupAddress(request.getPickupAddress().trim());
-        shipment.setReceiverName(request.getReceiverName().trim());
-        shipment.setReceiverPhone(request.getReceiverPhone());
-        shipment.setDeliveryAddress(request.getDeliveryAddress().trim());
-        shipment.setPackageDescription(request.getPackageDescription());
-        shipment.setWeight(request.getWeight());
-        shipment.setSpeed(request.getSpeed());
-        shipment.setPickupDate(validatedPickupDate);
+        shipment.setStatus("BOOKED");
+        shipment.setCreatedAt(LocalDateTime.now());
 
-        // Stamp authoritative route distance, price, breakdown and coordinates
-        shipment.setRouteDistanceKm(quote.getRouteDistanceKm());
-        shipment.setFinalPrice(quote.getFinalPrice());
-        shipment.setPricingVersion(quote.getPricingVersion());
-        shipment.setFareBreakdown(pricingService.serializeFareBreakdown(quote.getFareBreakdown()));
-        shipment.setPickupLatitude(quote.getPickupLatitude());
-        shipment.setPickupLongitude(quote.getPickupLongitude());
-        shipment.setDeliveryLatitude(quote.getDeliveryLatitude());
-        shipment.setDeliveryLongitude(quote.getDeliveryLongitude());
+        // Normalize city names
+        String srcCity = resolveCity(shipment.getSourceCity(), shipment.getPickupAddress());
+        String destCity = resolveCity(shipment.getDestinationCity(), shipment.getDeliveryAddress());
+        shipment.setSourceCity(srcCity);
+        shipment.setDestinationCity(destCity);
 
-        String initialStatus = "Processing";
-        shipment.setStatus(initialStatus);
-        shipment.setProgress(10);
+        // Calculate road distance and authoritative pricing
+        double distance = cityPricingService.calculateDistanceKm(srcCity, destCity);
+        shipment.setDistanceKm(distance);
 
-        String eta = calculateEta(request.getSpeed());
-        shipment.setEta(eta);
-
-        LocalDateTime now = LocalDateTime.now();
-        shipment.setCreatedAt(now);
-        shipment.setUpdatedAt(now);
+        double calculatedPrice = cityPricingService.calculatePrice(distance, shipment.getWeight());
+        shipment.setPrice(calculatedPrice);
 
         Shipment saved = repository.save(shipment);
-        return ShipmentResponse.fromEntity(saved);
+
+        // Immediately create initial tracking event in tracking-service
+        initializeTrackingEvent(saved);
+
+        return saved;
     }
 
-    // Preserved for legacy method signature if needed
-    public Shipment createShipment(Shipment shipment) {
-        if (shipment.getTrackingNumber() == null || shipment.getTrackingNumber().trim().isEmpty()) {
-            shipment.setTrackingNumber("SD-" + (10000 + random.nextInt(90000)));
+    private String resolveCity(String explicitCity, String fullAddress) {
+        if (explicitCity != null && !explicitCity.trim().isEmpty()) {
+            return explicitCity.trim();
         }
-        if (shipment.getStatus() == null) {
-            shipment.setStatus("Processing");
+        if (fullAddress != null && !fullAddress.trim().isEmpty()) {
+            // If address is comma-separated, take the last part or whole string
+            String[] parts = fullAddress.split(",");
+            String candidate = parts[parts.length - 1].trim();
+            if (!candidate.isEmpty()) {
+                return candidate;
+            }
+            return fullAddress.trim();
         }
-        if (shipment.getCreatedAt() == null) {
-            shipment.setCreatedAt(LocalDateTime.now());
-        }
-        shipment.setUpdatedAt(LocalDateTime.now());
-        return repository.save(shipment);
+        return "Mumbai";
     }
 
-    public List<ShipmentResponse> getShipments(AuthenticatedUser user) {
-        List<Shipment> shipments;
-        if (user.isAdmin()) {
-            shipments = repository.findAll();
-        } else if (user.isCourier()) {
-            shipments = repository.findByAssignedCourierIdOrderByCreatedAtDesc(user.getUserId());
-        } else {
-            shipments = repository.findByCustomerIdOrderByCreatedAtDesc(user.getUserId());
+    private void initializeTrackingEvent(Shipment shipment) {
+        try {
+            double[] coords = cityPricingService.getCoordinates(shipment.getSourceCity());
+            Double lat = coords != null ? coords[0] : null;
+            Double lng = coords != null ? coords[1] : null;
+
+            Map<String, Object> event = new HashMap<>();
+            event.put("trackingNumber", shipment.getTrackingNumber());
+            event.put("status", "BOOKED");
+            event.put("location", shipment.getSourceCity() != null ? shipment.getSourceCity() : shipment.getPickupAddress());
+            if (lat != null) event.put("latitude", lat);
+            if (lng != null) event.put("longitude", lng);
+
+            restClient.post()
+                    .uri("http://localhost:8083/tracking/update")
+                    .body(event)
+                    .retrieve()
+                    .toBodilessEntity();
+
+            log.info("Initialized tracking event for shipment {}", shipment.getTrackingNumber());
+        } catch (Exception e) {
+            log.warn("Could not post initial tracking event to tracking-service: {}", e.getMessage());
         }
-        return shipments.stream()
-                .map(ShipmentResponse::fromEntity)
-                .collect(Collectors.toList());
+    }
+
+    public Map<String, Object> calculateQuote(String source, String destination, Double weight) {
+        double distance = cityPricingService.calculateDistanceKm(source, destination);
+        double price = cityPricingService.calculatePrice(distance, weight);
+
+        Map<String, Object> quote = new HashMap<>();
+        quote.put("sourceCity", source);
+        quote.put("destinationCity", destination);
+        quote.put("distanceKm", distance);
+        quote.put("price", price);
+        quote.put("weightKg", weight != null ? weight : 1.0);
+        return quote;
     }
 
     public List<Shipment> getAllShipments() {
         return repository.findAll();
     }
 
-    public ShipmentResponse getShipmentById(Long id, AuthenticatedUser user) {
-        Shipment shipment = repository.findById(id)
-                .orElseThrow(() -> new ShipmentNotFoundException("Shipment not found with ID: " + id));
-
-        validateOwnershipOrAdmin(shipment, user);
-        return ShipmentResponse.fromEntity(shipment);
+    public List<Shipment> getShipmentsForAgent(String agentEmail) {
+        return repository.findByAssignedAgentEmail(agentEmail);
     }
 
-    public ShipmentResponse getShipmentByTrackingNumber(String trackingNumber, AuthenticatedUser user) {
-        Shipment shipment = repository.findByTrackingNumber(trackingNumber)
-                .orElseThrow(() -> new ShipmentNotFoundException("Shipment not found with tracking number: " + trackingNumber));
+    public Shipment assignAgent(String trackingNumber, String agentEmail, String agentName, Long agentId) {
+        Shipment existing = getByTrackingNumber(trackingNumber);
+        existing.setAssignedAgentEmail(agentEmail);
+        existing.setAssignedAgentName(agentName);
+        existing.setAssignedAgentId(agentId);
 
-        validateOwnershipOrAdmin(shipment, user);
-        return ShipmentResponse.fromEntity(shipment);
-    }
-
-    public ShipmentResponse assignCourier(Long id, AssignCourierRequest request, AuthenticatedUser user) {
-        if (!user.isAdmin()) {
-            throw new AccessDeniedException("Only dispatchers or administrators can assign couriers");
+        // If newly assigned, update status to IN_TRANSIT
+        if ("BOOKED".equalsIgnoreCase(existing.getStatus())) {
+            existing.setStatus("IN_TRANSIT");
         }
 
-        Shipment shipment = repository.findById(id)
-                .orElseThrow(() -> new ShipmentNotFoundException("Shipment not found with ID: " + id));
+        Shipment saved = repository.save(existing);
 
-        String currentNorm = normalizeStatus(shipment.getStatus());
-        if ("DELIVERED".equals(currentNorm) || "CANCELLED".equals(currentNorm)) {
-            throw new InvalidStatusTransitionException("Cannot assign courier to a shipment in terminal state: " + toDisplayStatus(currentNorm));
+        // Notify tracking-service of courier assignment
+        try {
+            Map<String, Object> event = new HashMap<>();
+            event.put("trackingNumber", trackingNumber);
+            event.put("status", "IN_TRANSIT");
+            event.put("location", "Assigned to " + (agentName != null ? agentName : "Agent"));
+
+            restClient.post()
+                    .uri("http://localhost:8083/tracking/update")
+                    .body(event)
+                    .retrieve()
+                    .toBodilessEntity();
+        } catch (Exception e) {
+            log.warn("Could not post assignment tracking update: {}", e.getMessage());
         }
 
-        if (request == null || request.getCourierId() == null) {
-            shipment.setAssignedCourierId(null);
-            shipment.setAssignedCourierName(null);
-            shipment.setAssignedAt(null);
-        } else {
-            shipment.setAssignedCourierId(request.getCourierId());
-            shipment.setAssignedCourierName(request.getCourierName() != null ? request.getCourierName().trim() : null);
-            shipment.setAssignedAt(LocalDateTime.now());
-        }
-
-        shipment.setUpdatedAt(LocalDateTime.now());
-        Shipment saved = repository.save(shipment);
-        return ShipmentResponse.fromEntity(saved);
-    }
-
-    public ShipmentResponse assignCourierByTrackingNumber(String trackingNumber, AssignCourierRequest request, AuthenticatedUser user) {
-        if (!user.isAdmin()) {
-            throw new AccessDeniedException("Only dispatchers or administrators can assign couriers");
-        }
-
-        Shipment shipment = repository.findByTrackingNumber(trackingNumber)
-                .orElseThrow(() -> new ShipmentNotFoundException("Shipment not found with tracking number: " + trackingNumber));
-
-        String currentNorm = normalizeStatus(shipment.getStatus());
-        if ("DELIVERED".equals(currentNorm) || "CANCELLED".equals(currentNorm)) {
-            throw new InvalidStatusTransitionException("Cannot assign courier to a shipment in terminal state: " + toDisplayStatus(currentNorm));
-        }
-
-        if (request == null || request.getCourierId() == null) {
-            shipment.setAssignedCourierId(null);
-            shipment.setAssignedCourierName(null);
-            shipment.setAssignedAt(null);
-        } else {
-            shipment.setAssignedCourierId(request.getCourierId());
-            shipment.setAssignedCourierName(request.getCourierName() != null ? request.getCourierName().trim() : null);
-            shipment.setAssignedAt(LocalDateTime.now());
-        }
-
-        shipment.setUpdatedAt(LocalDateTime.now());
-        Shipment saved = repository.save(shipment);
-        return ShipmentResponse.fromEntity(saved);
-    }
-
-    public ShipmentAssignmentResponse getAssignmentByTrackingNumber(String trackingNumber) {
-        if (trackingNumber == null || trackingNumber.trim().isEmpty()) {
-            return ShipmentAssignmentResponse.missing(trackingNumber);
-        }
-
-        return repository.findByTrackingNumber(trackingNumber.trim().toUpperCase())
-                .or(() -> repository.findByTrackingNumber(trackingNumber.trim()))
-                .map(shipment -> {
-                    String norm = normalizeStatus(shipment.getStatus());
-                    boolean eligible = !"DELIVERED".equals(norm) && !"CANCELLED".equals(norm);
-                    return new ShipmentAssignmentResponse(
-                            shipment.getTrackingNumber(),
-                            shipment.getCustomerId(),
-                            shipment.getAssignedCourierId(),
-                            shipment.getAssignedCourierName(),
-                            shipment.getStatus(),
-                            true,
-                            eligible
-                    );
-                })
-                .orElseGet(() -> ShipmentAssignmentResponse.missing(trackingNumber));
+        return saved;
     }
 
     public Shipment getByTrackingNumber(String trackingNumber) {
         return repository.findByTrackingNumber(trackingNumber)
-                .orElseThrow(() -> new ShipmentNotFoundException("Shipment not found with tracking number: " + trackingNumber));
+                .orElseThrow(() -> new RuntimeException("Shipment not found with tracking number: " + trackingNumber));
     }
 
-    public ShipmentResponse updateStatus(Long id, UpdateShipmentStatusRequest request, AuthenticatedUser user) {
-        Shipment shipment = repository.findById(id)
-                .orElseThrow(() -> new ShipmentNotFoundException("Shipment not found with ID: " + id));
+    public Shipment getById(Long id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Shipment not found with id: " + id));
+    }
 
-        String currentNorm = normalizeStatus(shipment.getStatus());
-        String targetNorm = normalizeStatus(request.getStatus());
+    public Shipment updateShipment(String trackingNumber, Shipment updatedData) {
+        Shipment existing = getByTrackingNumber(trackingNumber);
+        applyUpdates(existing, updatedData);
+        return repository.save(existing);
+    }
 
-        // Authorization rule:
-        // A customer may only cancel their own shipment when in PROCESSING status.
-        // Operational transitions (IN_TRANSIT, OUT_FOR_DELIVERY, DELIVERED) require COURIER or ADMIN.
-        if (!user.isAdmin() && !user.isCourier()) {
-            if ("CANCELLED".equals(targetNorm)) {
-                if (!shipment.getCustomerId().equals(user.getUserId())) {
-                    throw new AccessDeniedException("You can only cancel your own shipments");
-                }
-                if (!"PROCESSING".equals(currentNorm)) {
-                    throw new InvalidStatusTransitionException("Shipments can only be cancelled while in 'Processing' status");
-                }
-            } else {
-                throw new AccessDeniedException("Only dispatchers, couriers, or administrators can update operational shipment status");
-            }
+    public Shipment updateShipmentById(Long id, Shipment updatedData) {
+        Shipment existing = getById(id);
+        applyUpdates(existing, updatedData);
+        return repository.save(existing);
+    }
+
+    public void deleteShipment(String trackingNumber) {
+        Shipment existing = getByTrackingNumber(trackingNumber);
+        repository.delete(existing);
+    }
+
+    public void deleteShipmentById(Long id) {
+        Shipment existing = getById(id);
+        repository.delete(existing);
+    }
+
+    private void applyUpdates(Shipment existing, Shipment updatedData) {
+        if (updatedData.getStatus() != null) {
+            existing.setStatus(updatedData.getStatus());
         }
-
-        if (!isTransitionAllowed(currentNorm, targetNorm)) {
-            throw new InvalidStatusTransitionException(
-                    "Invalid status transition from '" + toDisplayStatus(currentNorm) +
-                    "' to '" + toDisplayStatus(targetNorm) + "'. Permitted transitions: " +
-                    getAllowedTransitionsDescription(currentNorm)
-            );
+        if (updatedData.getDeliveryAddress() != null) {
+            existing.setDeliveryAddress(updatedData.getDeliveryAddress());
         }
-
-        String newDisplayStatus = toDisplayStatus(targetNorm);
-        shipment.setStatus(newDisplayStatus);
-        shipment.setProgress(calculateProgressForStatus(targetNorm));
-        shipment.setUpdatedAt(LocalDateTime.now());
-
-        Shipment updated = repository.save(shipment);
-        return ShipmentResponse.fromEntity(updated);
-    }
-
-    private void validateOwnershipOrAdmin(Shipment shipment, AuthenticatedUser user) {
-        if (!user.isAdmin()) {
-            boolean isOwner = shipment.getCustomerId() != null && shipment.getCustomerId().equals(user.getUserId());
-            boolean isAssignedCourier = user.isCourier() && shipment.getAssignedCourierId() != null && shipment.getAssignedCourierId().equals(user.getUserId());
-            if (!isOwner && !isAssignedCourier) {
-                throw new AccessDeniedException("You do not have permission to view private details of this shipment");
-            }
+        if (updatedData.getPickupAddress() != null) {
+            existing.setPickupAddress(updatedData.getPickupAddress());
         }
-    }
-
-    public static boolean isTransitionAllowed(String currentNorm, String targetNorm) {
-        if (currentNorm.equals(targetNorm)) {
-            return true;
+        if (updatedData.getSourceCity() != null) {
+            existing.setSourceCity(updatedData.getSourceCity());
         }
-        return switch (currentNorm) {
-            case "PROCESSING" -> "IN_TRANSIT".equals(targetNorm) || "CANCELLED".equals(targetNorm);
-            case "IN_TRANSIT" -> "OUT_FOR_DELIVERY".equals(targetNorm) || "CANCELLED".equals(targetNorm);
-            case "OUT_FOR_DELIVERY" -> "DELIVERED".equals(targetNorm) || "IN_TRANSIT".equals(targetNorm);
-            default -> false; // DELIVERED and CANCELLED cannot transition
-        };
-    }
-
-    public static String normalizeStatus(String status) {
-        if (status == null || status.trim().isEmpty()) return "PROCESSING";
-        String s = status.trim().replace(" ", "_").toUpperCase();
-        return switch (s) {
-            case "BOOKED", "PROCESSING" -> "PROCESSING";
-            case "IN_TRANSIT", "INTRANSIT" -> "IN_TRANSIT";
-            case "OUT_FOR_DELIVERY", "OUT_FOR_DELIV" -> "OUT_FOR_DELIVERY";
-            case "DELIVERED" -> "DELIVERED";
-            case "CANCELLED", "CANCELED" -> "CANCELLED";
-            default -> s;
-        };
-    }
-
-    public static String toDisplayStatus(String normalizedStatus) {
-        return switch (normalizedStatus) {
-            case "PROCESSING" -> "Processing";
-            case "IN_TRANSIT" -> "In Transit";
-            case "OUT_FOR_DELIVERY" -> "Out for Delivery";
-            case "DELIVERED" -> "Delivered";
-            case "CANCELLED" -> "Cancelled";
-            default -> normalizedStatus;
-        };
-    }
-
-    private String getAllowedTransitionsDescription(String currentNorm) {
-        return switch (currentNorm) {
-            case "PROCESSING" -> "'In Transit', 'Cancelled'";
-            case "IN_TRANSIT" -> "'Out for Delivery', 'Cancelled'";
-            case "OUT_FOR_DELIVERY" -> "'Delivered', 'In Transit'";
-            case "DELIVERED" -> "None (Terminal state)";
-            case "CANCELLED" -> "None (Terminal state)";
-            default -> "None";
-        };
-    }
-
-    private int calculateProgressForStatus(String normalizedStatus) {
-        return switch (normalizedStatus) {
-            case "PROCESSING" -> 10;
-            case "IN_TRANSIT" -> 60;
-            case "OUT_FOR_DELIVERY" -> 90;
-            case "DELIVERED" -> 100;
-            case "CANCELLED" -> 0;
-            default -> 10;
-        };
-    }
-
-    private String calculateEta(String speed) {
-        if (speed == null) return "In 3 days, 11:00 AM";
-        return switch (speed.toLowerCase().trim()) {
-            case "priority" -> "Today, 8:00 PM";
-            case "express" -> "Tomorrow, 2:30 PM";
-            default -> "In 3 days, 11:00 AM";
-        };
+        if (updatedData.getDestinationCity() != null) {
+            existing.setDestinationCity(updatedData.getDestinationCity());
+        }
+        if (updatedData.getReceiverName() != null) {
+            existing.setReceiverName(updatedData.getReceiverName());
+        }
+        if (updatedData.getReceiverPhone() != null) {
+            existing.setReceiverPhone(updatedData.getReceiverPhone());
+        }
+        if (updatedData.getSenderName() != null) {
+            existing.setSenderName(updatedData.getSenderName());
+        }
+        if (updatedData.getSenderPhone() != null) {
+            existing.setSenderPhone(updatedData.getSenderPhone());
+        }
+        if (updatedData.getPackageDescription() != null) {
+            existing.setPackageDescription(updatedData.getPackageDescription());
+        }
+        if (updatedData.getWeight() != null) {
+            existing.setWeight(updatedData.getWeight());
+        }
+        if (updatedData.getPrice() != null) {
+            existing.setPrice(updatedData.getPrice());
+        }
+        if (updatedData.getAssignedAgentEmail() != null) {
+            existing.setAssignedAgentEmail(updatedData.getAssignedAgentEmail());
+        }
+        if (updatedData.getAssignedAgentName() != null) {
+            existing.setAssignedAgentName(updatedData.getAssignedAgentName());
+        }
     }
 }

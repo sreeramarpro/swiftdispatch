@@ -1,15 +1,20 @@
-export type UserRole = "CUSTOMER" | "ADMIN" | "COURIER"
+// ─── Auth ───────────────────────────────────────────────────────────────────
+
+export type UserRole = "ADMIN" | "AGENT" | "USER" | "CUSTOMER"
 
 export interface User {
   id: number
   name: string
   email: string
+  phone?: string
   role: UserRole
+  emailVerified?: boolean
 }
 
 export interface AuthResponse {
   token: string
-  user: User
+  message?: string
+  user?: User
 }
 
 export interface LoginRequest {
@@ -21,145 +26,201 @@ export interface RegisterRequest {
   name: string
   email: string
   password: string
+  phone?: string
+  role?: UserRole
 }
 
+export interface VerifyEmailRequest {
+  token: string
+}
+
+export interface ResendVerificationRequest {
+  email: string
+}
+
+export interface ForgotPasswordRequest {
+  email: string
+}
+
+export interface ResetPasswordRequest {
+  token: string
+  newPassword: string
+}
+
+export interface GenericMessageResponse {
+  message: string
+  success: boolean
+}
+
+export interface VerifyEmailResponse extends GenericMessageResponse {
+  token?: string
+  user?: User
+}
+
+// ─── Shipments ───────────────────────────────────────────────────────────────
+
 export type ShipmentStatus =
+  | "BOOKED"
+  | "IN_TRANSIT"
+  | "OUT_FOR_DELIVERY"
+  | "DELIVERED"
+  | "CANCELLED"
   | "Processing"
   | "In Transit"
   | "Out for Delivery"
   | "Delivered"
   | "Cancelled"
 
-export interface FareBreakdown {
-  baseFare: number
-  distanceKm: number
-  perKmRate: number
-  distanceFare: number
-  weightKg: number
-  weightRatePerKg: number
-  weightSurcharge: number
-  speed: string
-  speedMultiplier: number
-  subtotal: number
-  minimumFare: number
-  totalFare: number
-}
-
-export interface PricingQuoteRequest {
-  pickupAddress: string
-  deliveryAddress: string
-  weight: number
-  speed?: string
-}
-
-export interface PricingQuoteResponse {
-  routeDistanceKm: number
-  finalPrice: number
-  pricingVersion: string
-  fareBreakdown: FareBreakdown
-  pickupLatitude?: number | null
-  pickupLongitude?: number | null
-  deliveryLatitude?: number | null
-  deliveryLongitude?: number | null
-  currency: string
-}
-
 export interface CreateShipmentRequest {
-  senderName?: string
-  senderAddress: string
-  recipientName?: string
-  recipientAddress: string
+  senderName: string
+  senderPhone?: string
+  sourceCity?: string
+  pickupAddress: string
+  receiverName: string
+  receiverPhone?: string
+  destinationCity?: string
+  deliveryAddress: string
+  packageDescription?: string
   weight: number
-  speed?: string
-  pickupDate?: string
+  price?: number
+  distanceKm?: number
+  status?: string
 }
 
 export interface ShipmentResponse {
   id: number
   trackingNumber: string
-  senderName?: string
-  senderAddress: string
-  recipientName?: string
-  recipientAddress: string
+  senderName: string
+  senderPhone?: string
+  sourceCity?: string
+  pickupAddress: string
+  receiverName: string
+  receiverPhone?: string
+  destinationCity?: string
+  deliveryAddress: string
+  packageDescription?: string
   weight: number
-  status: ShipmentStatus
-  speed: string
-  pickupDate?: string
-  eta?: string
-  progress: number
-  routeDistanceKm?: number | null
+  status: string
+  distanceKm?: number | null
+  price?: number | null
+  assignedAgentEmail?: string | null
+  assignedAgentName?: string | null
+  assignedAgentId?: number | null
+  createdAt: string
+  // Compatibility aliases
+  senderAddress?: string
+  recipientAddress?: string
+  recipientName?: string
+  speed?: string
   finalPrice?: number | null
-  pricingVersion?: string | null
-  fareBreakdown?: string | null
-  pickupLatitude?: number | null
-  pickupLongitude?: number | null
-  deliveryLatitude?: number | null
-  deliveryLongitude?: number | null
+  routeDistanceKm?: number | null
+  eta?: string
+  progress?: number
   assignedCourierId?: number | null
   assignedCourierName?: string | null
-  assignedAt?: string | null
-  createdAt: string
-  updatedAt: string
 }
 
-export interface AssignCourierRequest {
-  courierId?: number | null
-  courierName?: string | null
+export interface QuoteResponse {
+  sourceCity: string
+  destinationCity: string
+  distanceKm: number
+  price: number
+  weightKg: number
 }
 
-export interface UpdateShipmentStatusRequest {
-  status: ShipmentStatus
-}
+// ─── Tracking ────────────────────────────────────────────────────────────────
 
 export interface TrackingEventResponse {
   id: number
   trackingNumber?: string
   status: string
   location: string
-  latitude?: number | null
-  longitude?: number | null
   timestamp: string
-}
-
-export interface PublicTrackingResponse {
-  trackingNumber: string
-  status: ShipmentStatus
-  currentLocation?: string
-  location?: string
   latitude?: number | null
   longitude?: number | null
-  lastUpdated?: string
-  eta?: string
-  events: TrackingEventResponse[]
 }
 
 export interface UpdateTrackingRequest {
   trackingNumber: string
-  status: ShipmentStatus
+  status: string
   location: string
+  latitude?: number | null
+  longitude?: number | null
 }
+
+// ─── Notifications ───────────────────────────────────────────────────────────
 
 export type NotificationType = "info" | "success" | "warning" | "error" | "delivery" | "tracking" | "system" | "alert"
 
 export interface NotificationResponse {
   id: number
-  title: string
+  userId?: number
+  title?: string
   message: string
-  type: NotificationType
-  read: boolean
+  trackingNumber?: string
+  type?: NotificationType | string
+  readStatus?: boolean
+  read?: boolean
   createdAt: string
 }
 
 export interface CreateNotificationRequest {
-  title: string
+  userId?: number
   message: string
+  trackingNumber?: string
+  title?: string
   type?: string
 }
 
-export interface MarkReadResponse {
-  updatedCount: number
+// ─── POD (Proof of Delivery) ─────────────────────────────────────────────────
+
+export interface PodResponse {
+  id: number
+  trackingNumber: string
+  receiverName: string
+  receiverPhone: string
+  otpVerified: boolean
+  deliveryNotes?: string
+  deliveredAt?: string
+}
+
+export interface CreatePodRequest {
+  trackingNumber: string
+  receiverName: string
+  receiverPhone: string
+  otpVerified?: boolean
+  deliveryNotes?: string
+  deliveredAt?: string
+}
+
+export interface SendOtpRequest {
+  trackingNumber: string
+  phone?: string
+  receiverName?: string
+}
+
+export interface SendOtpResponse {
+  success: boolean
+  trackingNumber: string
+  phone?: string
+  receiverName?: string
+  otpCode: string
+  expiresInSeconds: number
   message: string
 }
+
+export interface VerifyOtpRequest {
+  trackingNumber: string
+  otpCode: string
+}
+
+export interface VerifyOtpResponse {
+  verified: boolean
+  trackingNumber?: string
+  message: string
+}
+
+// ─── Generic ─────────────────────────────────────────────────────────────────
 
 export interface ApiError {
   timestamp?: string

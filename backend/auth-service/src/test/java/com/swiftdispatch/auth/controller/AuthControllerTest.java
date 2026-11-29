@@ -26,6 +26,7 @@ import io.jsonwebtoken.security.Keys;
 import java.nio.charset.StandardCharsets;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -390,5 +391,37 @@ class AuthControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value(containsString("Invalid, expired, or malformed authentication token")));
+    }
+
+    @Test
+    @DisplayName("GET /auth/me: Returns current user profile and reflects emailVerified state")
+    void shouldReturnCurrentUserProfileViaGetMe() throws Exception {
+        User unverifiedCustomer = new User();
+        unverifiedCustomer.setName("Unverified Person");
+        unverifiedCustomer.setEmail("unverified@example.com");
+        unverifiedCustomer.setPassword(passwordEncoder.encode("Secret123!"));
+        unverifiedCustomer.setRole("CUSTOMER");
+        unverifiedCustomer.setEmailVerified(false);
+        User saved = userRepository.save(unverifiedCustomer);
+
+        String token = jwtUtil.generateToken(saved.getId(), saved.getEmail(), saved.getRole(), false);
+
+        mockMvc.perform(get("/auth/me")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.user.email").value("unverified@example.com"))
+                .andExpect(jsonPath("$.user.emailVerified").value(false))
+                .andExpect(jsonPath("$.token").isString());
+    }
+
+    @Test
+    @DisplayName("GET /auth/me: Rejects unauthenticated request without valid Bearer token")
+    void shouldRejectGetMeWithoutValidBearerToken() throws Exception {
+        mockMvc.perform(get("/auth/me"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/auth/me")
+                        .header("Authorization", "Bearer invalid.jwt.token"))
+                .andExpect(status().isUnauthorized());
     }
 }

@@ -1,0 +1,18 @@
+$kind: http-request
+description: Retrieves list of shipments owned by the authenticated customer.
+url: "{{baseUrl}}/shipments/customer"
+method: GET
+headers:
+  Authorization: Bearer {{customerToken}}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200 OK', function () {
+          pm.response.to.have.status(200);
+      });
+      const json = pm.response.json();
+      pm.test('Response is a list of consignments', function () {
+          pm.expect(Array.isArray(json)).to.be.true;
+      });
+    language: text/javascript
+order: 2000

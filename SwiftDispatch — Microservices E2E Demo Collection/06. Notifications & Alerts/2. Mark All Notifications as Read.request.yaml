@@ -1,0 +1,14 @@
+$kind: http-request
+description: Marks all unread notifications as read.
+url: "{{baseUrl}}/notifications/read-all"
+method: PATCH
+headers:
+  Authorization: Bearer {{customerToken}}
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200 OK', function () {
+          pm.response.to.have.status(200);
+      });
+    language: text/javascript
+order: 2000

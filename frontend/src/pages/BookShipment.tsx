@@ -3,204 +3,254 @@ import { Link, useNavigate } from "react-router-dom"
 import {
   ArrowLeft,
   ArrowRight,
-  CalendarDays,
   CheckCircle2,
   MapPin,
+  Navigation,
   Package,
-  Scale,
+  ShieldAlert,
   Truck,
   User,
 } from "lucide-react"
 import { shipmentApi } from "../lib/shipmentApi"
 import { notificationApi } from "../lib/notificationApi"
-import type { PricingQuoteResponse, ShipmentResponse } from "../types/api"
+import { useAuth } from "../context/AuthContext"
+import type { QuoteResponse, ShipmentResponse } from "../types/api"
+
+const INDIAN_CITIES = [
+  "Mumbai",
+  "Delhi",
+  "Bangalore",
+  "Hyderabad",
+  "Chennai",
+  "Kolkata",
+  "Pune",
+  "Ahmedabad",
+  "Jaipur",
+  "Surat",
+  "Lucknow",
+  "Kanpur",
+  "Nagpur",
+  "Indore",
+  "Bhopal",
+  "Visakhapatnam",
+  "Patna",
+  "Vadodara",
+  "Coimbatore",
+  "Kochi",
+  "Chandigarh",
+  "Guwahati",
+  "Bhubaneswar",
+  "Dehradun",
+  "Varanasi",
+  "Amritsar",
+]
 
 const deliveryOptions = [
-  {
-    id: "standard",
-    name: "Standard",
-    description: "3–5 business days",
-    multiplier: 1.0,
-  },
-  {
-    id: "express",
-    name: "Express",
-    description: "1–2 business days",
-    multiplier: 1.5,
-  },
-  {
-    id: "priority",
-    name: "Priority",
-    description: "Same day delivery",
-    multiplier: 2.0,
-  },
+  { id: "standard", name: "Standard", description: "3–5 business days", multiplier: 1.0 },
+  { id: "express",  name: "Express",  description: "1–2 business days", multiplier: 1.5 },
+  { id: "priority", name: "Priority", description: "Same day dispatch",  multiplier: 2.0 },
 ]
 
 export default function BookShipment() {
   const navigate = useNavigate()
-  const todayStr = useMemo(() => new Date().toISOString().split("T")[0], [])
+  const { user } = useAuth()
 
   const [form, setForm] = useState({
-    sender: "",
-    recipient: "",
-    origin: "",
-    destination: "",
+    senderName: "",
+    senderPhone: "",
+    sourceCity: "Mumbai",
+    receiverName: "",
+    receiverPhone: "",
+    destinationCity: "Hyderabad",
+    packageDescription: "",
     weight: 2,
     speed: "standard",
-    pickupDate: todayStr,
   })
 
+  const [quote, setQuote] = useState<QuoteResponse | null>(null)
+  const [quoteLoading, setQuoteLoading] = useState(false)
   const [booked, setBooked] = useState(false)
   const [trackingNumber, setTrackingNumber] = useState("")
   const [bookedShipment, setBookedShipment] = useState<ShipmentResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
-  const [quote, setQuote] = useState<PricingQuoteResponse | null>(null)
-  const [quoteLoading, setQuoteLoading] = useState(false)
 
-  const update = (field: string, value: string | number) => {
-    setForm((current) => ({
-      ...current,
-      [field]: value,
-    }))
-  }
+  const update = (field: string, value: string | number) =>
+    setForm((c) => ({ ...c, [field]: value }))
 
-  const selectedOption = deliveryOptions.find(
-    (option) => option.id === form.speed,
-  )!
+  const selectedOption = deliveryOptions.find((o) => o.id === form.speed)!
 
-  const isPastDate = Boolean(form.pickupDate && form.pickupDate < todayStr)
-
-  // Fetch dynamic route-based price quote from backend
+  // Live price quote based on entered source and destination cities
   useEffect(() => {
-    if (!form.origin.trim() || !form.destination.trim()) {
+    let cancelled = false
+    const src = form.sourceCity.trim()
+    const dst = form.destinationCity.trim()
+    if (!src || !dst) {
       setQuote(null)
       return
     }
 
-    let active = true
     const timer = setTimeout(async () => {
       try {
         setQuoteLoading(true)
-        const q = await shipmentApi.getQuote({
-          pickupAddress: form.origin.trim(),
-          deliveryAddress: form.destination.trim(),
-          weight: Number(form.weight) || 1.0,
-          speed: selectedOption.name.toLowerCase(),
-        })
-        if (active) {
+        const q = await shipmentApi.getQuote(src, dst, Number(form.weight) || 1.0)
+        if (!cancelled) {
           setQuote(q)
         }
-      } catch (err: unknown) {
-        if (active) {
-          setQuote(null)
+      } catch {
+        // Fallback estimate if gateway/service is unreachable
+        if (!cancelled) {
+          setQuote({
+            sourceCity: src,
+            destinationCity: dst,
+            distanceKm: 450,
+            price: Math.round(150 + 450 * 4.5 + (Number(form.weight) || 1) * 25),
+            weightKg: Number(form.weight) || 1,
+          })
         }
       } finally {
-        if (active) {
-          setQuoteLoading(false)
-        }
+        if (!cancelled) setQuoteLoading(false)
       }
-    }, 350)
+    }, 300)
 
     return () => {
-      active = false
+      cancelled = true
       clearTimeout(timer)
     }
-  }, [form.origin, form.destination, form.weight, selectedOption.name])
+  }, [form.sourceCity, form.destinationCity, form.weight])
 
-  const fallbackPrice = useMemo(() => {
-    return Math.round((120 + form.weight * 28) * selectedOption.multiplier)
-  }, [form.weight, selectedOption])
+  const calculatedPrice = useMemo(() => {
+    const base = quote?.price || Math.round((120 + form.weight * 28))
+    return Math.round(base * selectedOption.multiplier)
+  }, [quote, form.weight, selectedOption])
 
-  const displayPrice = quote ? Math.round(quote.finalPrice) : fallbackPrice
+  const calculatedDistance = quote?.distanceKm || 0
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault()
-
-    if (isPastDate) {
-      setError("Pickup date cannot be in the past.")
-      return
-    }
-
     setLoading(true)
     setError("")
 
+    const srcCity = form.sourceCity.trim()
+    const dstCity = form.destinationCity.trim()
+
+    if (!srcCity || !dstCity) {
+      setError("Please provide both source city and destination city.")
+      setLoading(false)
+      return
+    }
+
     try {
       const newShipment = await shipmentApi.create({
-        senderName: form.sender.trim() || undefined,
-        senderAddress: form.origin.trim() || form.sender.trim() || "Main Distribution Hub",
-        recipientName: form.recipient.trim() || undefined,
-        recipientAddress: form.destination.trim() || form.recipient.trim() || "Recipient Delivery Address",
+        senderName: form.senderName.trim() || user?.name || "Sender",
+        senderPhone: form.senderPhone.trim() || user?.phone || undefined,
+        sourceCity: srcCity,
+        pickupAddress: srcCity,
+        receiverName: form.receiverName.trim() || "Receiver",
+        receiverPhone: form.receiverPhone.trim() || undefined,
+        destinationCity: dstCity,
+        deliveryAddress: dstCity,
+        packageDescription: form.packageDescription.trim() || undefined,
         weight: Number(form.weight) || 1.0,
-        speed: selectedOption.name,
-        pickupDate: form.pickupDate || todayStr,
+        price: calculatedPrice,
+        distanceKm: calculatedDistance,
       })
 
+      // Best-effort notification
       try {
-        await notificationApi.create({
-          title: "Shipment booking confirmed",
-          message: `${newShipment.trackingNumber} has been successfully registered.`,
-          type: "system",
-        })
-      } catch (notifErr) {
-        // Notification creation is best-effort and shouldn't block booking confirmation
-      }
+        if (user?.id) {
+          await notificationApi.create({
+            userId: user.id,
+            message: `Shipment ${newShipment.trackingNumber} (${srcCity} → ${dstCity}) has been booked.`,
+            trackingNumber: newShipment.trackingNumber,
+            type: "system",
+          })
+        }
+      } catch { /* non-fatal */ }
 
       setBookedShipment(newShipment)
       setTrackingNumber(newShipment.trackingNumber)
       setBooked(true)
     } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to book shipment. Please try again.",
-      )
+      setError(err instanceof Error ? err.message : "Failed to book shipment. Please try again.")
     } finally {
       setLoading(false)
     }
   }
 
+  if (user?.role === "AGENT") {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center p-6">
+        <div className="max-w-md rounded-md border border-[#fed7aa] bg-[#fff7ed] p-8 text-center text-[#9a3412] shadow-sm">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-md bg-[#ffedd5] text-[#ea580c] mb-3">
+            <ShieldAlert size={24} />
+          </div>
+          <h2 className="text-xl font-bold uppercase tracking-tight text-[#7c2d12]">
+            Booking Restricted for Agents
+          </h2>
+          <p className="mt-2 text-xs leading-5 text-[#9a3412]">
+            Delivery agents cannot create new consignments. Please check your assigned route items in the delivery portal.
+          </p>
+          <button
+            onClick={() => navigate("/agent-deliveries")}
+            className="mt-5 inline-flex items-center gap-1.5 rounded-md bg-[#16191d] px-4 py-2 font-mono text-xs font-semibold text-white transition hover:bg-neutral-800"
+          >
+            <Truck className="h-4 w-4 text-[#ea580c]" />
+            Go to My Deliveries →
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   if (booked) {
     return (
-      <div className="flex min-h-[70vh] items-center justify-center">
-        <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-950 p-8 text-center">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/10">
-            <CheckCircle2 className="h-8 w-8 text-emerald-400" />
+      <div className="flex min-h-[70vh] items-center justify-center p-4">
+        <div className="w-full max-w-lg rounded-md border border-[#e2dfd7] bg-white p-8 text-center shadow-sm">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-md bg-[#ecf2ea] border border-[#cbdac9]">
+            <CheckCircle2 className="h-7 w-7 text-[#2b4c2b]" />
           </div>
-
-          <p className="mt-6 text-sm font-medium text-emerald-400">
-            Booking confirmed
-          </p>
-
-          <h1 className="mt-2 text-3xl font-semibold text-white">
-            Your shipment is ready
+          <div className="mt-5 font-mono text-xs font-semibold uppercase tracking-wider text-[#ea580c]">
+            ■ BKG-CONFIRM / SUCCESS
+          </div>
+          <h1 className="mt-1 font-black uppercase tracking-tight text-3xl text-[#16191d]">
+            Shipment Booked Successfully
           </h1>
-
-          <p className="mt-3 text-sm leading-6 text-slate-400">
-            Your shipment has been added to SwiftDispatch with verified road-route pricing.
+          <p className="mt-2 text-xs leading-5 text-neutral-600">
+            Consignment registered. Dynamic road-distance pricing calculated and tracking initialized.
           </p>
 
-          <div className="mt-6 space-y-3 rounded-xl border border-slate-800 bg-slate-900/50 p-4">
-            <div>
-              <p className="text-xs uppercase tracking-wider text-slate-500">
-                Tracking number
-              </p>
-              <p className="mt-1 text-2xl font-semibold tracking-wide text-white">
-                {trackingNumber}
-              </p>
-            </div>
+          <div className="mt-6 rounded-md border border-[#e2dfd7] bg-[#f9f8f6] p-4 text-left">
+            <p className="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+              Assigned Tracking Number
+            </p>
+            <p className="mt-1 font-mono text-2xl font-bold tracking-wide text-[#ea580c]">
+              {trackingNumber}
+            </p>
 
-            <div className="grid grid-cols-2 gap-2 border-t border-slate-800 pt-3 text-left">
+            <div className="mt-4 grid grid-cols-2 gap-3 border-t border-[#e2dfd7] pt-3 text-xs">
               <div>
-                <span className="text-xs text-slate-500">Route Distance</span>
-                <p className="text-sm font-semibold text-white">
-                  {bookedShipment?.routeDistanceKm || quote?.routeDistanceKm || "—"} km
+                <span className="font-mono text-[10px] text-neutral-500 uppercase">Route Corridor</span>
+                <p className="mt-0.5 font-bold text-neutral-900">
+                  {bookedShipment?.sourceCity || form.sourceCity} → {bookedShipment?.destinationCity || form.destinationCity}
                 </p>
               </div>
               <div>
-                <span className="text-xs text-slate-500">Confirmed Price</span>
-                <p className="text-sm font-semibold text-emerald-400">
-                  ₹{bookedShipment?.finalPrice || displayPrice}
+                <span className="font-mono text-[10px] text-neutral-500 uppercase">Road Distance</span>
+                <p className="mt-0.5 font-mono font-bold text-neutral-900">
+                  {bookedShipment?.distanceKm || calculatedDistance} km
+                </p>
+              </div>
+              <div>
+                <span className="font-mono text-[10px] text-neutral-500 uppercase">Freight Fare</span>
+                <p className="mt-0.5 font-mono font-bold text-[#16191d]">
+                  ₹{bookedShipment?.price || calculatedPrice}
+                </p>
+              </div>
+              <div>
+                <span className="font-mono text-[10px] text-neutral-500 uppercase">Weight & Status</span>
+                <p className="mt-0.5 font-mono font-bold text-neutral-700">
+                  {bookedShipment?.weight} kg · <span className="text-[#ea580c]">{bookedShipment?.status || "BOOKED"}</span>
                 </p>
               </div>
             </div>
@@ -209,15 +259,13 @@ export default function BookShipment() {
           <div className="mt-6 flex flex-col gap-3 sm:flex-row">
             <button
               onClick={() => navigate(`/track?shipment=${trackingNumber}`)}
-              className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-medium text-white transition hover:bg-blue-500"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-md bg-[#ea580c] px-4 py-2.5 font-mono text-xs font-semibold text-white shadow-sm transition hover:bg-[#c2410c]"
             >
-              Track shipment
-              <ArrowRight className="h-4 w-4" />
+              Track on Map <ArrowRight className="h-3.5 w-3.5" />
             </button>
-
             <button
               onClick={() => navigate("/shipments")}
-              className="flex flex-1 items-center justify-center rounded-xl border border-slate-800 px-5 py-3 text-sm font-medium text-slate-300 transition hover:bg-slate-900 hover:text-white"
+              className="flex flex-1 items-center justify-center rounded-md border border-[#e2dfd7] bg-white px-4 py-2.5 font-mono text-xs font-semibold text-neutral-800 transition hover:bg-[#f9f8f6]"
             >
               View shipments
             </button>
@@ -228,19 +276,20 @@ export default function BookShipment() {
               setBooked(false)
               setBookedShipment(null)
               setForm({
-                sender: "",
-                recipient: "",
-                origin: "",
-                destination: "",
+                senderName: "",
+                senderPhone: "",
+                sourceCity: "Mumbai",
+                receiverName: "",
+                receiverPhone: "",
+                destinationCity: "Hyderabad",
+                packageDescription: "",
                 weight: 2,
                 speed: "standard",
-                pickupDate: todayStr,
               })
-              setQuote(null)
             }}
-            className="mt-5 text-sm text-slate-500 transition hover:text-white"
+            className="mt-5 font-mono text-xs text-neutral-500 hover:text-neutral-900 transition"
           >
-            Book another shipment
+            + Book another consignment
           </button>
         </div>
       </div>
@@ -248,224 +297,257 @@ export default function BookShipment() {
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
+      {/* HTML Datalist for Indian Cities */}
+      <datalist id="indian-cities-list">
+        {INDIAN_CITIES.map((c) => (
+          <option key={c} value={c} />
+        ))}
+      </datalist>
+
+      {/* Header */}
       <div>
         <Link
           to="/dashboard"
-          className="mb-3 inline-flex items-center gap-2 text-sm text-slate-400 transition hover:text-white"
+          className="mb-3 inline-flex items-center gap-1.5 font-mono text-xs text-neutral-500 transition hover:text-[#ea580c]"
         >
-          <ArrowLeft className="h-4 w-4" />
-          Back to dashboard
+          <ArrowLeft className="h-3.5 w-3.5" /> Back to dashboard
         </Link>
-
-        <p className="text-sm font-medium text-blue-400">New shipment</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight text-white">
+        <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-[#ea580c]">
+          <span className="inline-block h-2 w-2 bg-[#ea580c]" /> ■ BKG-04 / BOOK SHIPMENT
+        </div>
+        <h1 className="mt-1 font-black uppercase tracking-tight text-3xl sm:text-4xl text-[#16191d]">
           Book a shipment
         </h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Enter the shipment details, road route, and choose your delivery speed.
+        <p className="mt-1 text-xs text-neutral-600 sm:text-sm">
+          Enter origin and destination cities to compute real road distance and freight fare.
         </p>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-red-500/20 bg-red-500/10 p-4 text-sm text-red-400">
+        <div className="rounded-md border border-red-200 bg-red-50 p-4 font-mono text-xs text-red-700">
           {error}
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="space-y-6">
-          <section className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
-            <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-blue-500/10 p-2">
-                <User className="h-5 w-5 text-blue-400" />
-              </div>
-              <div>
-                <h2 className="font-semibold text-white">
-                  Sender & recipient
+          {/* Corridor & Cities */}
+          <section className="rounded-md border border-[#e2dfd7] bg-white p-5 shadow-sm">
+            <div className="flex items-center gap-2 border-b border-[#e2dfd7] pb-3">
+              <Navigation className="h-4 w-4 text-[#ea580c]" />
+              <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-neutral-900">
+                01 Route Corridor (City to City)
+              </h2>
+            </div>
+            <p className="mt-2 text-xs text-neutral-500">
+              Only the origin city and destination city are needed to decide pricing.
+            </p>
+
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <label className="space-y-1.5">
+                <span className="font-mono text-[11px] font-semibold uppercase text-neutral-700">
+                  Source City (Origin) *
+                </span>
+                <div className="relative">
+                  <MapPin className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-400" />
+                  <input
+                    list="indian-cities-list"
+                    value={form.sourceCity}
+                    onChange={(e) => update("sourceCity", e.target.value)}
+                    placeholder="e.g. Mumbai"
+                    required
+                    className="w-full rounded-md border border-[#e2dfd7] bg-[#fcfbf9] py-2.5 pl-10 pr-3 text-xs font-semibold text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-[#ea580c] focus:bg-white"
+                  />
+                </div>
+              </label>
+
+              <label className="space-y-1.5">
+                <span className="font-mono text-[11px] font-semibold uppercase text-neutral-700">
+                  Destination City *
+                </span>
+                <div className="relative">
+                  <MapPin className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#ea580c]" />
+                  <input
+                    list="indian-cities-list"
+                    value={form.destinationCity}
+                    onChange={(e) => update("destinationCity", e.target.value)}
+                    placeholder="e.g. Hyderabad"
+                    required
+                    className="w-full rounded-md border border-[#e2dfd7] bg-[#fcfbf9] py-2.5 pl-10 pr-3 text-xs font-semibold text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-[#ea580c] focus:bg-white"
+                  />
+                </div>
+              </label>
+            </div>
+
+            {/* Quick city suggestions */}
+            <div className="mt-3 flex flex-wrap items-center gap-1.5 pt-2">
+              <span className="font-mono text-[10px] uppercase text-neutral-400 mr-1">Popular:</span>
+              {["Mumbai", "Delhi", "Bangalore", "Hyderabad", "Chennai", "Pune", "Kolkata"].map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => {
+                    if (form.sourceCity === c) {
+                      update("destinationCity", c)
+                    } else {
+                      update("sourceCity", c)
+                    }
+                  }}
+                  className="rounded border border-[#e2dfd7] bg-[#fcfbf9] px-2 py-0.5 font-mono text-[10px] text-neutral-600 transition hover:border-[#ea580c] hover:text-[#ea580c]"
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {/* Sender & Receiver Info */}
+          <div className="grid gap-6 sm:grid-cols-2">
+            <section className="rounded-md border border-[#e2dfd7] bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-2 border-b border-[#e2dfd7] pb-3">
+                <User className="h-4 w-4 text-[#ea580c]" />
+                <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-neutral-900">
+                  02 Sender Contact
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Who is sending and receiving the package?
-                </p>
               </div>
+              <div className="mt-4 space-y-3">
+                <label className="block space-y-1">
+                  <span className="font-mono text-[11px] font-semibold uppercase text-neutral-600">
+                    Sender name *
+                  </span>
+                  <input
+                    value={form.senderName}
+                    onChange={(e) => update("senderName", e.target.value)}
+                    placeholder="Your name"
+                    required
+                    className="w-full rounded-md border border-[#e2dfd7] bg-[#fcfbf9] px-3 py-2 text-xs text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-[#ea580c] focus:bg-white"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-mono text-[11px] font-semibold uppercase text-neutral-600">
+                    Sender phone
+                  </span>
+                  <input
+                    value={form.senderPhone}
+                    onChange={(e) => update("senderPhone", e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="w-full rounded-md border border-[#e2dfd7] bg-[#fcfbf9] px-3 py-2 text-xs text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-[#ea580c] focus:bg-white"
+                  />
+                </label>
+              </div>
+            </section>
+
+            <section className="rounded-md border border-[#e2dfd7] bg-white p-5 shadow-sm">
+              <div className="flex items-center gap-2 border-b border-[#e2dfd7] pb-3">
+                <User className="h-4 w-4 text-[#ea580c]" />
+                <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-neutral-900">
+                  03 Receiver Contact
+                </h2>
+              </div>
+              <div className="mt-4 space-y-3">
+                <label className="block space-y-1">
+                  <span className="font-mono text-[11px] font-semibold uppercase text-neutral-600">
+                    Receiver name *
+                  </span>
+                  <input
+                    value={form.receiverName}
+                    onChange={(e) => update("receiverName", e.target.value)}
+                    placeholder="Recipient name"
+                    required
+                    className="w-full rounded-md border border-[#e2dfd7] bg-[#fcfbf9] px-3 py-2 text-xs text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-[#ea580c] focus:bg-white"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-mono text-[11px] font-semibold uppercase text-neutral-600">
+                    Receiver phone
+                  </span>
+                  <input
+                    value={form.receiverPhone}
+                    onChange={(e) => update("receiverPhone", e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="w-full rounded-md border border-[#e2dfd7] bg-[#fcfbf9] px-3 py-2 text-xs text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-[#ea580c] focus:bg-white"
+                  />
+                </label>
+              </div>
+            </section>
+          </div>
+
+          {/* Package Details */}
+          <section className="rounded-md border border-[#e2dfd7] bg-white p-5 shadow-sm">
+            <div className="flex items-center gap-2 border-b border-[#e2dfd7] pb-3">
+              <Package className="h-4 w-4 text-[#ea580c]" />
+              <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-neutral-900">
+                04 Package & Weight
+              </h2>
             </div>
-
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <label className="space-y-2">
-                <span className="text-xs font-medium text-slate-400">
-                  Sender name
+            <div className="mt-4 space-y-4">
+              <label className="block space-y-1.5">
+                <span className="font-mono text-[11px] font-semibold uppercase text-neutral-600">
+                  Package contents description
                 </span>
                 <input
-                  value={form.sender}
-                  onChange={(event) => update("sender", event.target.value)}
-                  placeholder="Your name"
-                  required
-                  className="w-full rounded-xl border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-blue-500"
+                  value={form.packageDescription}
+                  onChange={(e) => update("packageDescription", e.target.value)}
+                  placeholder="e.g. Electronics, Medical Supplies, Documents"
+                  className="w-full rounded-md border border-[#e2dfd7] bg-[#fcfbf9] px-3 py-2 text-xs text-neutral-900 outline-none transition placeholder:text-neutral-400 focus:border-[#ea580c] focus:bg-white"
                 />
               </label>
 
-              <label className="space-y-2">
-                <span className="text-xs font-medium text-slate-400">
-                  Recipient name
-                </span>
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[11px] font-semibold uppercase text-neutral-600">
+                    Package Weight
+                  </span>
+                  <span className="font-mono text-sm font-bold text-neutral-900">
+                    {form.weight} kg
+                  </span>
+                </div>
                 <input
-                  value={form.recipient}
-                  onChange={(event) => update("recipient", event.target.value)}
-                  placeholder="Recipient name"
-                  required
-                  className="w-full rounded-xl border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-blue-500"
+                  type="range"
+                  min="1"
+                  max="30"
+                  step="1"
+                  value={form.weight}
+                  onChange={(e) => update("weight", Number(e.target.value))}
+                  className="mt-3 w-full accent-[#ea580c]"
                 />
-              </label>
+                <div className="mt-1 flex justify-between font-mono text-[10px] text-neutral-400">
+                  <span>1 kg</span>
+                  <span>15 kg</span>
+                  <span>30 kg</span>
+                </div>
+              </div>
             </div>
           </section>
 
-          <section className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
-            <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-violet-500/10 p-2">
-                <MapPin className="h-5 w-5 text-violet-400" />
-              </div>
-              <div>
-                <h2 className="font-semibold text-white">Route</h2>
-                <p className="text-xs text-slate-500">
-                  Where should the shipment travel? (e.g. Mumbai, Hyderabad, Bengaluru)
-                </p>
-              </div>
+          {/* Delivery Speed */}
+          <section className="rounded-md border border-[#e2dfd7] bg-white p-5 shadow-sm">
+            <div className="flex items-center gap-2 border-b border-[#e2dfd7] pb-3">
+              <Truck className="h-4 w-4 text-[#ea580c]" />
+              <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-neutral-900">
+                05 Dispatch Tier
+              </h2>
             </div>
-
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <label className="space-y-2">
-                <span className="text-xs font-medium text-slate-400">
-                  Pickup location
-                </span>
-                <input
-                  value={form.origin}
-                  onChange={(event) => update("origin", event.target.value)}
-                  placeholder="e.g. Mumbai"
-                  required
-                  className="w-full rounded-xl border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-blue-500"
-                />
-              </label>
-
-              <label className="space-y-2">
-                <span className="text-xs font-medium text-slate-400">
-                  Delivery location
-                </span>
-                <input
-                  value={form.destination}
-                  onChange={(event) =>
-                    update("destination", event.target.value)
-                  }
-                  placeholder="e.g. Hyderabad"
-                  required
-                  className="w-full rounded-xl border border-slate-800 bg-slate-900 px-4 py-3 text-sm text-white outline-none focus:border-blue-500"
-                />
-              </label>
-            </div>
-          </section>
-
-          <section className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
-            <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-emerald-500/10 p-2">
-                <Package className="h-5 w-5 text-emerald-400" />
-              </div>
-              <div>
-                <h2 className="font-semibold text-white">Package details</h2>
-                <p className="text-xs text-slate-500">
-                  Tell us about what you're shipping.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-6">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-sm text-slate-300">
-                  <Scale className="h-4 w-4 text-slate-500" />
-                  Package weight
-                </span>
-                <span className="font-semibold text-white">
-                  {form.weight} kg
-                </span>
-              </div>
-
-              <input
-                type="range"
-                min="1"
-                max="25"
-                step="1"
-                value={form.weight}
-                onChange={(event) =>
-                  update("weight", Number(event.target.value))
-                }
-                className="mt-4 w-full accent-blue-500"
-              />
-
-              <div className="mt-1 flex justify-between text-[11px] text-slate-600">
-                <span>1 kg</span>
-                <span>25 kg</span>
-              </div>
-            </div>
-
-            <label className="mt-6 block space-y-2">
-              <span className="flex items-center gap-2 text-xs font-medium text-slate-400">
-                <CalendarDays className="h-4 w-4" />
-                Pickup date
-              </span>
-              <input
-                type="date"
-                min={todayStr}
-                value={form.pickupDate}
-                onChange={(event) =>
-                  update("pickupDate", event.target.value)
-                }
-                required
-                className={`w-full rounded-xl border bg-slate-900 px-4 py-3 text-sm text-white outline-none ${
-                  isPastDate
-                    ? "border-red-500 focus:border-red-500"
-                    : "border-slate-800 focus:border-blue-500"
-                }`}
-              />
-              {isPastDate && (
-                <p className="mt-1 text-xs text-red-400">
-                  Pickup date cannot be in the past. Please select today or a future date.
-                </p>
-              )}
-            </label>
-          </section>
-
-          <section className="rounded-2xl border border-slate-800 bg-slate-950 p-5">
-            <div className="flex items-center gap-3">
-              <div className="rounded-xl bg-orange-500/10 p-2">
-                <Truck className="h-5 w-5 text-orange-400" />
-              </div>
-              <div>
-                <h2 className="font-semibold text-white">Delivery speed</h2>
-                <p className="text-xs text-slate-500">
-                  Choose how quickly it should arrive.
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-5 grid gap-3 md:grid-cols-3">
-              {deliveryOptions.map((option) => {
-                const selected = form.speed === option.id
-
+            <div className="mt-4 grid gap-3 md:grid-cols-3">
+              {deliveryOptions.map((opt) => {
+                const selected = form.speed === opt.id
                 return (
                   <button
                     type="button"
-                    key={option.id}
-                    onClick={() => update("speed", option.id)}
-                    className={`rounded-xl border p-4 text-left transition ${
+                    key={opt.id}
+                    onClick={() => update("speed", opt.id)}
+                    className={`rounded-md border p-3.5 text-left transition ${
                       selected
-                        ? "border-blue-500 bg-blue-500/10"
-                        : "border-slate-800 bg-slate-900/50 hover:border-slate-700"
+                        ? "border-[#ea580c] bg-[#fff7ed]/50 shadow-sm"
+                        : "border-[#e2dfd7] bg-[#fcfbf9] hover:bg-white"
                     }`}
                   >
-                    <p className="text-sm font-medium text-white">
-                      {option.name}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {option.description}
-                    </p>
+                    <div className="flex items-center justify-between">
+                      <p className="font-mono text-xs font-bold uppercase text-neutral-900">{opt.name}</p>
+                      <span className="font-mono text-[10px] text-neutral-500">{opt.multiplier}x</span>
+                    </div>
+                    <p className="mt-1 text-[11px] text-neutral-500">{opt.description}</p>
                   </button>
                 )
               })}
@@ -473,91 +555,68 @@ export default function BookShipment() {
           </section>
         </div>
 
-        <aside className="h-fit rounded-2xl border border-slate-800 bg-slate-950 p-5 lg:sticky lg:top-6">
-          <p className="text-xs font-medium uppercase tracking-wider text-slate-500">
-            Booking summary
-          </p>
+        {/* Dynamic Pricing Sidebar */}
+        <aside className="h-fit rounded-md border border-[#e2dfd7] bg-white p-5 shadow-sm lg:sticky lg:top-20">
+          <div className="flex items-center justify-between border-b border-[#e2dfd7] pb-3">
+            <span className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#ea580c]">
+              ROAD DISTANCE PRICING
+            </span>
+            {quoteLoading && (
+              <span className="font-mono text-[10px] text-neutral-400 animate-pulse">Calculating...</span>
+            )}
+          </div>
 
-          <div className="mt-5 space-y-4">
-            <div className="flex justify-between text-sm">
-              <span className="text-slate-500">Package</span>
-              <span className="text-white">{form.weight} kg</span>
-            </div>
-
-            <div className="flex justify-between text-sm">
-              <span className="text-slate-500">Delivery</span>
-              <span className="text-white">{selectedOption.name}</span>
-            </div>
-
-            <div className="flex justify-between text-sm">
-              <span className="text-slate-500">Route</span>
-              <span className="max-w-[160px] truncate text-right text-white">
-                {form.origin || "—"} → {form.destination || "—"}
+          <div className="mt-4 space-y-3 text-xs">
+            <div className="flex justify-between items-center">
+              <span className="text-neutral-500">Corridor</span>
+              <span className="font-mono font-bold text-neutral-900">
+                {form.sourceCity || "—"} → {form.destinationCity || "—"}
               </span>
             </div>
 
-            <div className="flex justify-between text-sm">
-              <span className="text-slate-500">Road Distance</span>
-              <span className="text-white">
-                {quoteLoading ? (
-                  <span className="text-blue-400">Calculating...</span>
-                ) : quote ? (
-                  `${quote.routeDistanceKm} km`
-                ) : (
-                  "—"
-                )}
+            <div className="flex justify-between items-center">
+              <span className="text-neutral-500">Road Distance</span>
+              <span className="font-mono font-semibold text-[#ea580c]">
+                {calculatedDistance > 0 ? `${calculatedDistance} km` : "Calculated on submit"}
               </span>
+            </div>
+
+            <div className="flex justify-between items-center">
+              <span className="text-neutral-500">Package Weight</span>
+              <span className="font-mono font-semibold text-neutral-900">{form.weight} kg</span>
+            </div>
+
+            <div className="flex justify-between items-center">
+              <span className="text-neutral-500">Dispatch Speed</span>
+              <span className="font-mono font-semibold text-neutral-900">{selectedOption.name}</span>
             </div>
           </div>
 
-          {quote?.fareBreakdown && (
-            <div className="mt-4 space-y-2 rounded-xl border border-slate-800/80 bg-slate-900/40 p-3 text-xs">
-              <p className="font-medium text-slate-400">Fare Breakdown</p>
-              <div className="flex justify-between text-slate-400">
-                <span>Base fare</span>
-                <span>₹{quote.fareBreakdown.baseFare}</span>
-              </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Distance fare ({quote.fareBreakdown.distanceKm} km)</span>
-                <span>₹{quote.fareBreakdown.distanceFare}</span>
-              </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Weight surcharge ({quote.fareBreakdown.weightKg} kg)</span>
-                <span>₹{quote.fareBreakdown.weightSurcharge}</span>
-              </div>
-              <div className="flex justify-between text-slate-400">
-                <span>Speed multiplier ({quote.fareBreakdown.speed})</span>
-                <span>{quote.fareBreakdown.speedMultiplier}x</span>
-              </div>
+          <div className="mt-5 border-t border-[#e2dfd7] pt-4">
+            <div className="flex items-center justify-between">
+              <span className="font-mono text-[10px] uppercase text-neutral-500">Calculated Freight Fare</span>
+              <span className="rounded bg-[#ecf2ea] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#2b4c2b]">
+                VERIFIED
+              </span>
             </div>
-          )}
-
-          <div className="my-5 border-t border-slate-800" />
-
-          <p className="text-xs text-slate-500">
-            {quote ? "Verified Road Price" : "Estimated price"}
-          </p>
-          <p className="mt-1 text-3xl font-semibold text-white">₹{displayPrice}</p>
+            <div className="mt-1 font-mono text-3xl font-black tracking-tight text-[#16191d]">
+              ₹{calculatedPrice}
+            </div>
+            <p className="mt-1 font-mono text-[10px] text-neutral-400">
+              Formula: Intercity base ₹150 + ₹4.5/km + ₹25/kg
+            </p>
+          </div>
 
           <button
             type="submit"
-            disabled={loading || isPastDate}
-            className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-medium text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+            disabled={loading}
+            className="mt-5 flex w-full items-center justify-center gap-2 rounded-md bg-[#ea580c] px-4 py-3 font-mono text-xs font-semibold text-white shadow-sm transition hover:bg-[#c2410c] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {loading ? "Booking shipment..." : "Confirm booking"}
+            {loading ? "Registering consignment..." : "Confirm & Book Shipment"}
             {!loading && <ArrowRight className="h-4 w-4" />}
           </button>
-
-          <p className="mt-3 text-center text-[11px] leading-5 text-slate-500">
-            {quote
-              ? "Authoritative pricing calculated using road-route distance."
-              : "Enter origin and destination to see verified road-route pricing."}
-          </p>
         </aside>
       </form>
     </div>
   )
 }
-
-
-

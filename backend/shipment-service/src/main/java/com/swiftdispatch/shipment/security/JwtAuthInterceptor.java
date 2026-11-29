@@ -84,7 +84,15 @@ public class JwtAuthInterceptor implements HandlerInterceptor {
                 role = roleClaim.toString().trim();
             }
 
-            AuthenticatedUser user = new AuthenticatedUser(userId, email, role);
+            boolean emailVerified = true;
+            Object verifiedClaim = claims.get("emailVerified");
+            if (verifiedClaim instanceof Boolean b) {
+                emailVerified = b;
+            } else if (verifiedClaim != null) {
+                emailVerified = Boolean.parseBoolean(verifiedClaim.toString().trim());
+            }
+
+            AuthenticatedUser user = new AuthenticatedUser(userId, email, role, emailVerified);
             UserContext.setCurrentUser(user);
             request.setAttribute("AUTHENTICATED_USER", user);
             return true;

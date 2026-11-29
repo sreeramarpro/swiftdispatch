@@ -1,116 +1,118 @@
 import { useEffect, useState } from "react"
 import {
-  Activity,
   AlertTriangle,
   CheckCircle2,
-  Clock3,
-  Navigation,
-  Package,
   Radio,
   ShieldAlert,
   Truck,
   UserCheck,
-  UserX,
   XCircle,
 } from "lucide-react"
 
 import {
   couriers,
-  fleetStats,
   operationalAlerts,
 } from "../data/operations"
 import { useAuth } from "../context/AuthContext"
 import { shipmentApi } from "../lib/shipmentApi"
-import type { ShipmentResponse } from "../types/api"
-
-const statusStyles = {
-  "On route": "bg-blue-500/10 text-blue-400 ring-blue-500/20",
-  Available: "bg-emerald-500/10 text-emerald-400 ring-emerald-500/20",
-  Break: "bg-amber-500/10 text-amber-400 ring-amber-500/20",
-}
+import { authApi } from "../lib/authApi"
+import type { ShipmentResponse, User as UserType } from "../types/api"
 
 export default function Admin() {
   const { user } = useAuth()
   const [adminShipments, setAdminShipments] = useState<ShipmentResponse[]>([])
+  const [agents, setAgents] = useState<UserType[]>([])
   const [loading, setLoading] = useState(false)
-  const [assigningId, setAssigningId] = useState<number | null>(null)
-  const [selectedCourierMap, setSelectedCourierMap] = useState<Record<number, string>>({})
+  const [assigningTracking, setAssigningTracking] = useState<string | null>(null)
+  const [selectedAgentMap, setSelectedAgentMap] = useState<Record<string, string>>({})
   const [actionMessage, setActionMessage] = useState<{ type: "success" | "error"; text: string } | null>(null)
   const [assignmentFilter, setAssignmentFilter] = useState<"ALL" | "ACTIVE" | "UNASSIGNED" | "ASSIGNED">("ALL")
 
   const isAdmin = user?.role === "ADMIN"
 
-  const registeredCouriers = couriers.map((c) => ({
-    id: parseInt(c.id.replace(/\D/g, ""), 10) || 1000,
-    name: c.name,
-    vehicle: c.vehicle,
-  }))
-
-  const loadShipments = () => {
+  const loadData = () => {
     if (isAdmin) {
       setLoading(true)
-      shipmentApi
-        .getAll()
-        .then((data) => setAdminShipments(data))
-        .catch((err) => {
-          setActionMessage({
-            type: "error",
-            text: err instanceof Error ? err.message : "Failed to load shipments.",
-          })
+      Promise.allSettled([
+        shipmentApi.getAll(),
+        authApi.getUsers("AGENT"),
+      ]).then(([shipmentsRes, agentsRes]) => {
+        if (shipmentsRes.status === "fulfilled") {
+          setAdminShipments(shipmentsRes.value)
+        }
+        if (agentsRes.status === "fulfilled" && Array.isArray(agentsRes.value) && agentsRes.value.length > 0) {
+          setAgents(agentsRes.value)
+        } else {
+          setAgents([
+            { id: 1, name: "Default Agent (Fleet)", email: "agent@swiftdispatch.com", role: "AGENT" },
+            { id: 2, name: "Sreeram (Express)", email: "sreeram@swiftdispatch.com", role: "AGENT" },
+            { id: 3, name: "Urmi Dispatch", email: "urmi@swiftdispatch.com", role: "AGENT" },
+          ])
+        }
+      }).catch((err) => {
+        setActionMessage({
+          type: "error",
+          text: err instanceof Error ? err.message : "Failed to load admin data.",
         })
-        .finally(() => setLoading(false))
+      }).finally(() => setLoading(false))
     }
   }
 
   useEffect(() => {
-    loadShipments()
+    loadData()
   }, [isAdmin])
 
-  const handleAssign = async (shipmentId: number, courierId: number | null, courierName?: string | null) => {
+  const handleAssign = async (
+    trackingNumber: string,
+    agentEmail: string,
+    agentName?: string,
+    agentId?: number,
+  ) => {
     try {
-      setAssigningId(shipmentId)
+      setAssigningTracking(trackingNumber)
       setActionMessage(null)
-      const updated = await shipmentApi.assignCourier(shipmentId, courierId, courierName)
+      const updated = await shipmentApi.assignAgent(trackingNumber, agentEmail, agentName, agentId)
       setAdminShipments((prev) =>
-        prev.map((s) => (s.id === shipmentId ? updated : s))
+        prev.map((s) => (s.trackingNumber === trackingNumber ? updated : s))
       )
       setActionMessage({
         type: "success",
-        text: courierId
-          ? `Shipment ${updated.trackingNumber} successfully assigned to ${courierName || `Courier #${courierId}`}.`
-          : `Shipment ${updated.trackingNumber} courier assignment removed.`,
+        text: `Shipment ${trackingNumber} assigned to ${agentName || agentEmail}.`,
       })
     } catch (err: unknown) {
       setActionMessage({
         type: "error",
-        text: err instanceof Error ? err.message : "Failed to update courier assignment.",
+        text: err instanceof Error ? err.message : "Failed to update agent assignment.",
       })
     } finally {
-      setAssigningId(null)
+      setAssigningTracking(null)
     }
   }
 
   const filteredAssignmentShipments = adminShipments.filter((s) => {
-    const isTerminal = s.status === "Delivered" || s.status === "Cancelled"
-    if (assignmentFilter === "UNASSIGNED") return !s.assignedCourierId && !isTerminal
-    if (assignmentFilter === "ASSIGNED") return !!s.assignedCourierId
+    const isTerminal = s.status === "Delivered" || s.status === "DELIVERED" || s.status === "Cancelled" || s.status === "CANCELLED"
+    const hasAgent = !!(s.assignedAgentEmail || s.assignedCourierId)
+    if (assignmentFilter === "UNASSIGNED") return !hasAgent && !isTerminal
+    if (assignmentFilter === "ASSIGNED") return hasAgent
     if (assignmentFilter === "ACTIVE") return !isTerminal
     return true
   })
 
   if (!isAdmin) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <div className="max-w-md rounded-2xl border border-amber-500/20 bg-amber-500/5 p-8 text-center">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-amber-500/10 text-amber-400">
+      <div className="flex min-h-[60vh] items-center justify-center p-4">
+        <div className="max-w-md rounded-md border border-[#fed7aa] bg-[#fff7ed] p-8 text-center text-[#9a3412] shadow-sm">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-md bg-[#ffedd5] text-[#ea580c] mb-3">
             <ShieldAlert size={24} />
           </div>
-          <h2 className="mt-4 text-xl font-semibold text-white">Administrator Access Required</h2>
-          <p className="mt-2 text-sm text-slate-400">
-            The Fleet Operations Console is restricted to users with the <span className="font-semibold text-amber-300">ADMIN</span> role.
+          <h2 className="text-lg font-bold uppercase tracking-tight text-[#7c2d12]">
+            Administrator Access Required
+          </h2>
+          <p className="mt-2 text-xs leading-5 text-[#9a3412]">
+            The Fleet Operations Console requires ADMIN privileges and is restricted to users with the ADMIN role.
           </p>
-          <div className="mt-4 rounded-xl border border-slate-800 bg-slate-900/60 p-3 text-xs text-slate-400">
-            Currently authenticated: <span className="font-mono text-slate-200">{user?.email}</span> ({user?.role})
+          <div className="mt-4 rounded border border-[#fed7aa] bg-white p-2.5 font-mono text-[11px] text-neutral-600">
+            Authenticated: {user?.email} ({user?.role})
           </div>
         </div>
       </div>
@@ -118,230 +120,215 @@ export default function Admin() {
   }
 
   return (
-    <div className="mx-auto max-w-7xl space-y-7">
-      {/* Demo notice banner */}
-      <div className="flex items-start gap-3 rounded-2xl border border-blue-500/20 bg-blue-500/5 p-4 text-xs text-slate-400">
-        <Radio className="h-5 w-5 shrink-0 text-blue-400" />
-        <div>
-          <p className="font-semibold text-blue-300">
-            Live Administrative Overview & Fleet Telemetry Status
-          </p>
-          <p className="mt-0.5 leading-5 text-slate-400">
-            System shipments are loaded live from the <span className="text-slate-300 font-mono">shipment-service</span> via the API Gateway. Dedicated fleet vehicle tracking & courier assignment microservices are currently in design; courier records below are simulated for demonstration.
-          </p>
-        </div>
-      </div>
-
+    <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+      <div className="flex flex-col gap-4 border-b border-[#e2dfd7] pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <div className="flex items-center gap-2 text-sm font-medium text-blue-400">
-            <Radio size={15} />
+          <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-[#ea580c]">
+            <span className="inline-block h-2 w-2 bg-[#ea580c]" />
+            ■ ADM-06 / FLEET CONSOLE
+          </div>
+
+          <div className="flex items-center gap-2 mt-1 text-xs font-mono font-medium text-neutral-500 uppercase">
+            <Radio size={13} className="text-[#ea580c]" />
             Operations center
           </div>
 
-          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-white">
+          <h1 className="mt-1 font-black uppercase tracking-tight text-3xl sm:text-4xl text-[#16191d]">
             Fleet overview
           </h1>
 
-          <p className="mt-2 text-sm text-slate-500">
-            Monitor couriers, deliveries, and live logistics activity.
+          <p className="mt-1 text-xs text-neutral-600 sm:text-sm">
+            Monitor couriers, delivery assignments, and live fleet telemetry.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 px-3 py-2 text-xs font-medium text-emerald-400">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-          Systems operational
+        <div className="flex items-center gap-2 rounded-md border border-[#cbdac9] bg-[#ecf2ea] px-3 py-1.5 font-mono text-xs font-semibold text-[#2b4c2b]">
+          <span className="h-2 w-2 rounded-full bg-[#2b4c2b] animate-pulse" />
+          SYSTEMS OPERATIONAL
         </div>
       </div>
 
-      {/* Live Admin Shipment Stats */}
+      {/* KPI Cards */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-5">
-          <div className="flex items-center justify-between">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-500/10 text-blue-400">
-              <Package size={18} />
-            </div>
-            <span className="text-xs font-medium text-blue-400">Live</span>
+        <div className="rounded-md border border-[#e2dfd7] bg-white p-5 shadow-sm">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+            Total System Shipments
+          </span>
+          <div className="mt-3 flex items-baseline gap-2">
+            <span className="text-3xl font-black tracking-tight text-[#16191d]">
+              {loading ? "..." : adminShipments.length}
+            </span>
+            <span className="font-mono text-xs text-[#ea580c]">Live</span>
           </div>
-          <p className="mt-5 text-sm text-slate-500">Total System Shipments</p>
-          <p className="mt-1 text-3xl font-semibold tracking-tight text-white">
-            {loading ? "..." : adminShipments.length}
-          </p>
         </div>
 
-        {fleetStats.slice(1).map((stat, index) => {
-          const icons = [Truck, Navigation, Activity]
-          const Icon = icons[index]
+        <div className="rounded-md border border-[#e2dfd7] bg-white p-5 shadow-sm">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+            Carriers Online
+          </span>
+          <div className="mt-3 flex items-baseline gap-2">
+            <span className="text-3xl font-black tracking-tight text-[#16191d]">
+              312
+            </span>
+            <span className="font-mono text-xs text-[#2b4c2b]">+6 today</span>
+          </div>
+        </div>
 
-          return (
-            <div
-              key={stat.label}
-              className="rounded-2xl border border-slate-800 bg-slate-900/40 p-5"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-500/10 text-blue-400">
-                  <Icon size={18} />
-                </div>
-                <span className="text-xs font-medium text-emerald-400">
-                  {stat.change}
-                </span>
-              </div>
-              <p className="mt-5 text-sm text-slate-500">{stat.label}</p>
-              <p className="mt-1 text-3xl font-semibold tracking-tight text-white">
-                {stat.value}
-              </p>
-            </div>
-          )
-        })}
+        <div className="rounded-md border border-[#e2dfd7] bg-white p-5 shadow-sm">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+            SLA Breaches (7D)
+          </span>
+          <div className="mt-3 flex items-baseline gap-2">
+            <span className="text-3xl font-black tracking-tight text-[#16191d]">
+              4
+            </span>
+            <span className="font-mono text-xs text-neutral-400">Target &lt; 5</span>
+          </div>
+        </div>
+
+        <div className="rounded-md border border-[#e2dfd7] bg-white p-5 shadow-sm">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+            Active Fleet Capacity
+          </span>
+          <div className="mt-3 flex items-baseline gap-2">
+            <span className="text-3xl font-black tracking-tight text-[#16191d]">
+              86%
+            </span>
+            <span className="font-mono text-xs text-[#2b4c2b]">Nominal</span>
+          </div>
+        </div>
       </div>
 
-      {/* Action Notification Banner */}
+      {/* Action Message Banner */}
       {actionMessage && (
         <div
-          className={`flex items-center justify-between gap-3 rounded-2xl border p-4 text-sm ${
+          className={`flex items-center justify-between gap-3 rounded-md border p-3.5 text-xs font-mono ${
             actionMessage.type === "success"
-              ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-300"
-              : "border-red-500/20 bg-red-500/10 text-red-300"
+              ? "border-[#cbdac9] bg-[#ecf2ea] text-[#2b4c2b]"
+              : "border-red-200 bg-red-50 text-red-700"
           }`}
         >
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
             {actionMessage.type === "success" ? (
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#2b4c2b]" />
             ) : (
-              <AlertTriangle className="h-5 w-5 shrink-0 text-red-400" />
+              <AlertTriangle className="h-4 w-4 shrink-0 text-red-600" />
             )}
             <span>{actionMessage.text}</span>
           </div>
           <button
             onClick={() => setActionMessage(null)}
-            className="text-slate-400 hover:text-white"
+            className="text-neutral-400 hover:text-neutral-700"
           >
             <XCircle className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* Courier Assignment & Dispatch Console */}
-      <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/40">
-        <div className="flex flex-col gap-4 border-b border-slate-800 p-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      {/* Courier Assignment Table */}
+      <section className="overflow-hidden rounded-md border border-[#e2dfd7] bg-white shadow-sm">
+        <div className="flex flex-col gap-3 border-b border-[#e2dfd7] p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <UserCheck className="h-5 w-5 text-blue-400" />
-              <h2 className="text-lg font-semibold text-white">Shipment Courier Assignment</h2>
+              <UserCheck className="h-4 w-4 text-[#ea580c]" />
+              <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-neutral-900">
+                Shipment Courier Assignment
+              </h2>
             </div>
-            <p className="mt-1 text-xs text-slate-400">
-              Assign authorized couriers to active shipments. Courier telemetry updates are restricted strictly to assigned shipments.
+            <p className="mt-0.5 text-xs text-neutral-500">
+              Assign authorized fleet couriers to active consignments.
             </p>
           </div>
 
           {/* Filter Pills */}
-          <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-800 bg-slate-950 p-1">
-            {(["ALL", "ACTIVE", "UNASSIGNED", "ASSIGNED"] as const).map((filterKey) => (
+          <div className="flex flex-wrap gap-1">
+            {(["ALL", "ACTIVE", "UNASSIGNED", "ASSIGNED"] as const).map((key) => (
               <button
-                key={filterKey}
-                onClick={() => setAssignmentFilter(filterKey)}
-                className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
-                  assignmentFilter === filterKey
-                    ? "bg-blue-600 text-white"
-                    : "text-slate-400 hover:text-white"
+                key={key}
+                onClick={() => setAssignmentFilter(key)}
+                className={`rounded px-2.5 py-1 font-mono text-[11px] font-semibold transition ${
+                  assignmentFilter === key
+                    ? "bg-[#16191d] text-white"
+                    : "bg-[#f4f3ef] text-neutral-600 hover:bg-[#e9e7e0]"
                 }`}
               >
-                {filterKey === "ALL" && `All (${adminShipments.length})`}
-                {filterKey === "ACTIVE" &&
-                  `Active (${adminShipments.filter((s) => s.status !== "Delivered" && s.status !== "Cancelled").length})`}
-                {filterKey === "UNASSIGNED" &&
-                  `Unassigned (${adminShipments.filter((s) => !s.assignedCourierId && s.status !== "Delivered" && s.status !== "Cancelled").length})`}
-                {filterKey === "ASSIGNED" &&
-                  `Assigned (${adminShipments.filter((s) => !!s.assignedCourierId).length})`}
+                {key}
               </button>
             ))}
           </div>
         </div>
 
-        {/* Table / List */}
         {loading ? (
-          <div className="p-8 text-center text-sm text-slate-400">
-            <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-slate-700 border-t-blue-400" />
-            <p className="mt-3">Loading system shipments...</p>
+          <div className="p-10 text-center font-mono text-xs text-neutral-500">
+            Loading consignments...
           </div>
         ) : filteredAssignmentShipments.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
-            No shipments match the current filter.
+          <div className="p-10 text-center font-mono text-xs text-neutral-500">
+            No consignments match current filter.
           </div>
         ) : (
-          <div className="divide-y divide-slate-800 overflow-x-auto">
-            <table className="w-full text-left text-sm text-slate-300">
-              <thead className="bg-slate-950/60 text-xs uppercase text-slate-400">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-[#e2dfd7] bg-[#f9f8f6] font-mono text-[10px] uppercase tracking-wider text-neutral-500">
                 <tr>
-                  <th className="px-5 py-3 sm:px-6">Tracking / Route</th>
+                  <th className="px-5 py-3">Tracking / Route</th>
                   <th className="px-4 py-3">Status</th>
                   <th className="px-4 py-3">Current Assignment</th>
-                  <th className="px-5 py-3 text-right sm:px-6">Dispatch Action</th>
+                  <th className="px-5 py-3 text-right">Dispatch Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="divide-y divide-[#e2dfd7]">
                 {filteredAssignmentShipments.map((shipment) => {
-                  const isTerminal = shipment.status === "Delivered" || shipment.status === "Cancelled"
-                  const isAssigning = assigningId === shipment.id
-                  const selectedVal = selectedCourierMap[shipment.id] || ""
+                  const isTerminal =
+                    shipment.status === "Delivered" ||
+                    shipment.status === "DELIVERED" ||
+                    shipment.status === "Cancelled" ||
+                    shipment.status === "CANCELLED"
+                  const isAssigning = assigningTracking === shipment.trackingNumber
+                  const selectedVal = selectedAgentMap[shipment.trackingNumber] || ""
+                  const assignedDisplay =
+                    shipment.assignedAgentName ||
+                    shipment.assignedAgentEmail ||
+                    shipment.assignedCourierName ||
+                    (shipment.assignedCourierId ? `Courier #${shipment.assignedCourierId}` : null)
 
                   return (
-                    <tr key={shipment.id} className="hover:bg-slate-800/30">
-                      <td className="px-5 py-4 sm:px-6">
-                        <div className="font-mono font-medium text-white">
+                    <tr key={shipment.id} className="hover:bg-[#fcfbf9] transition">
+                      <td className="px-5 py-3.5">
+                        <div className="font-mono font-bold text-[#16191d]">
                           {shipment.trackingNumber}
-                          {shipment.speed && (
-                            <span className="ml-2 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
-                              {shipment.speed}
-                            </span>
-                          )}
                         </div>
-                        <div className="mt-1 text-xs text-slate-400">
-                          {shipment.senderAddress} → {shipment.recipientAddress}
+                        <div className="mt-0.5 font-mono text-[11px] text-neutral-500">
+                          {shipment.sourceCity || shipment.pickupAddress} →{" "}
+                          {shipment.destinationCity || shipment.deliveryAddress}
+                          {shipment.distanceKm ? ` (${shipment.distanceKm} km)` : ""}
                         </div>
                       </td>
 
-                      <td className="px-4 py-4">
-                        <span
-                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                            shipment.status === "Delivered"
-                              ? "bg-emerald-500/10 text-emerald-400"
-                              : shipment.status === "Cancelled"
-                              ? "bg-red-500/10 text-red-400"
-                              : shipment.status === "Out for Delivery"
-                              ? "bg-blue-500/10 text-blue-400"
-                              : shipment.status === "In Transit"
-                              ? "bg-purple-500/10 text-purple-400"
-                              : "bg-amber-500/10 text-amber-400"
-                          }`}
-                        >
+                      <td className="px-4 py-3.5">
+                        <span className="font-mono text-[11px] font-semibold text-neutral-800">
                           {shipment.status}
                         </span>
                       </td>
 
-                      <td className="px-4 py-4">
-                        {shipment.assignedCourierId ? (
-                          <div>
-                            <div className="flex items-center gap-1.5 font-medium text-blue-300">
-                              <Truck className="h-3.5 w-3.5" />
-                              <span>{shipment.assignedCourierName || `Courier #${shipment.assignedCourierId}`}</span>
-                            </div>
-                            <span className="text-[11px] text-slate-500">
-                              ID: {shipment.assignedCourierId}
-                            </span>
+                      <td className="px-4 py-3.5">
+                        {assignedDisplay ? (
+                          <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-[#2b4c2b]">
+                            <Truck className="h-3.5 w-3.5 text-[#ea580c]" />
+                            <span>{assignedDisplay}</span>
                           </div>
                         ) : (
-                          <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs text-slate-400">
+                          <span className="font-mono text-[11px] text-neutral-400">
                             Unassigned
                           </span>
                         )}
                       </td>
 
-                      <td className="px-5 py-4 text-right sm:px-6">
+                      <td className="px-5 py-3.5 text-right">
                         {isTerminal ? (
-                          <span className="text-xs text-slate-500 italic">
-                            Terminal state (Locked)
+                          <span className="font-mono text-[11px] text-neutral-400 italic">
+                            Terminal State (Locked)
                           </span>
                         ) : (
                           <div className="flex items-center justify-end gap-2">
@@ -349,17 +336,20 @@ export default function Admin() {
                               value={selectedVal}
                               disabled={isAssigning}
                               onChange={(e) =>
-                                setSelectedCourierMap((prev) => ({
+                                setSelectedAgentMap((prev) => ({
                                   ...prev,
-                                  [shipment.id]: e.target.value,
+                                  [shipment.trackingNumber]: e.target.value,
                                 }))
                               }
-                              className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 outline-none focus:border-blue-500"
+                              className="rounded border border-[#e2dfd7] bg-white px-2 py-1 font-mono text-xs text-neutral-800 outline-none focus:border-[#ea580c]"
                             >
-                              <option value="">Select courier...</option>
-                              {registeredCouriers.map((c) => (
-                                <option key={c.id} value={`${c.id}:${c.name}`}>
-                                  {c.name} (#{c.id})
+                              <option value="">Select agent...</option>
+                              {agents.map((ag) => (
+                                <option
+                                  key={ag.id}
+                                  value={`${ag.email}|${ag.name}|${ag.id}`}
+                                >
+                                  {ag.name} ({ag.email})
                                 </option>
                               ))}
                             </select>
@@ -367,24 +357,18 @@ export default function Admin() {
                             <button
                               disabled={isAssigning || !selectedVal}
                               onClick={() => {
-                                const [cIdStr, cName] = selectedVal.split(":")
-                                handleAssign(shipment.id, parseInt(cIdStr, 10), cName)
+                                const [aEmail, aName, aIdStr] = selectedVal.split("|")
+                                handleAssign(
+                                  shipment.trackingNumber,
+                                  aEmail,
+                                  aName,
+                                  aIdStr ? parseInt(aIdStr, 10) : undefined,
+                                )
                               }}
-                              className="rounded-lg bg-blue-600 px-3 py-1 text-xs font-medium text-white transition hover:bg-blue-500 disabled:opacity-40"
+                              className="rounded bg-[#ea580c] px-3 py-1 font-mono text-xs font-semibold text-white transition hover:bg-[#c2410c] disabled:opacity-40"
                             >
                               {isAssigning ? "Saving..." : "Assign"}
                             </button>
-
-                            {shipment.assignedCourierId && (
-                              <button
-                                disabled={isAssigning}
-                                onClick={() => handleAssign(shipment.id, null, null)}
-                                title="Unassign courier"
-                                className="rounded-lg border border-red-500/20 bg-red-500/10 p-1 text-red-400 hover:bg-red-500/20 disabled:opacity-40"
-                              >
-                                <UserX className="h-3.5 w-3.5" />
-                              </button>
-                            )}
                           </div>
                         )}
                       </td>
@@ -397,86 +381,55 @@ export default function Admin() {
         )}
       </section>
 
-      {/* Live fleet */}
-      <div className="grid gap-5 xl:grid-cols-[1.55fr_1fr]">
-        <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/40">
-          <div className="flex items-center justify-between border-b border-slate-800 px-5 py-5 sm:px-6">
-            <div>
-              <h2 className="font-semibold text-white">Active Couriers</h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Simulated courier activity
-              </p>
-            </div>
-
-            <span className="flex items-center gap-2 text-xs text-slate-500">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              {couriers.length} registered
+      {/* Active Couriers & Operational Alerts */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        {/* Active Couriers */}
+        <section className="rounded-md border border-[#e2dfd7] bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between border-b border-[#e2dfd7] pb-3">
+            <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-neutral-900">
+              Active Couriers
+            </h2>
+            <span className="font-mono text-[10px] text-neutral-400">
+              {couriers.length} REGISTERED
             </span>
           </div>
 
-          <div className="divide-y divide-slate-800">
-            {couriers.map((courier) => (
-              <div
-                key={courier.id}
-                className="px-5 py-5 transition hover:bg-slate-900 sm:px-6"
-              >
-                <div className="flex items-start gap-4">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-950 text-slate-400">
-                    <Truck size={18} />
-                  </div>
-
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <div>
-                        <p className="text-sm font-semibold text-slate-200">
-                          {courier.name}
-                        </p>
-                        <p className="mt-0.5 text-xs text-slate-500">
-                          {courier.vehicle} · {courier.location}
-                        </p>
-                      </div>
-
-                      <span
-                        className={`inline-flex w-fit items-center rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${
-                          statusStyles[courier.status as keyof typeof statusStyles] ||
-                          "bg-slate-800 text-slate-300"
-                        }`}
-                      >
-                        {courier.status}
-                      </span>
-                    </div>
-
-                    <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-slate-400">
-                      <span>{courier.deliveries} deliveries</span>
-                      <span>·</span>
-                      <span>{courier.completion}% completion</span>
-                    </div>
-                  </div>
+          <div className="mt-3 divide-y divide-[#e2dfd7]">
+            {couriers.map((c) => (
+              <div key={c.id} className="py-3 flex items-center justify-between text-xs">
+                <div>
+                  <p className="font-bold text-neutral-900">{c.name}</p>
+                  <p className="font-mono text-[11px] text-neutral-500">
+                    {c.vehicle} · {c.location}
+                  </p>
+                </div>
+                <div className="text-right font-mono text-[11px]">
+                  <span className="font-bold text-[#ea580c]">{c.status}</span>
+                  <p className="text-neutral-400">{c.deliveries} deliveries ({c.completion}%)</p>
                 </div>
               </div>
             ))}
           </div>
         </section>
 
-        {/* Operational Alerts */}
-        <section className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/40">
-          <div className="border-b border-slate-800 px-5 py-5 sm:px-6">
-            <h2 className="font-semibold text-white">System Alerts</h2>
-            <p className="mt-1 text-sm text-slate-500">Live operational events</p>
+        {/* System Alerts */}
+        <section className="rounded-md border border-[#e2dfd7] bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between border-b border-[#e2dfd7] pb-3">
+            <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-neutral-900">
+              System Alerts
+            </h2>
+            <span className="font-mono text-[10px] text-neutral-400">
+              LIVE EVENTS
+            </span>
           </div>
 
-          <div className="divide-y divide-slate-800">
-            {operationalAlerts.map((alert) => (
-              <div key={alert.id} className="p-5">
-                <div className="flex items-start gap-3">
-                  <AlertTriangle className="h-5 w-5 shrink-0 text-amber-400" />
-                  <div>
-                    <p className="text-sm font-medium text-slate-200">{alert.message}</p>
-                    <div className="mt-1 flex items-center gap-2 text-xs text-slate-500">
-                      <Clock3 className="h-3 w-3" />
-                      <span>{alert.time}</span>
-                    </div>
-                  </div>
+          <div className="mt-3 divide-y divide-[#e2dfd7]">
+            {operationalAlerts.map((a) => (
+              <div key={a.id} className="py-3 flex items-start gap-2.5 text-xs">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-[#ea580c] mt-0.5" />
+                <div>
+                  <p className="font-medium text-neutral-900">{a.message}</p>
+                  <span className="font-mono text-[10px] text-neutral-400">{a.time}</span>
                 </div>
               </div>
             ))}

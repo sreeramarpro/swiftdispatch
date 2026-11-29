@@ -9,7 +9,8 @@ import com.swiftdispatch.tracking.entity.TrackingEvent;
 public interface TrackingRepository
         extends JpaRepository<TrackingEvent, Long> {
 
-    List<TrackingEvent> findByTrackingNumberOrderByTimestampDesc(String trackingNumber);
-
-    List<TrackingEvent> findByTrackingNumberOrderByTimestampDescIdDesc(String trackingNumber);
+    List<TrackingEvent>
+    findByTrackingNumberOrderByTimestampDesc(
+            String trackingNumber
+    );
 }

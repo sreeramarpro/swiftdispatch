@@ -1,0 +1,29 @@
+$kind: http-request
+description: Authenticates courier and stores courierToken.
+url: "{{baseUrl}}/auth/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "email": "{{courierEmail}}",
+      "password": "{{courierPassword}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Courier logged in successfully', function () {
+          pm.response.to.have.status(200);
+      });
+      const json = pm.response.json();
+      if (json.token) {
+          pm.collectionVariables.set('courierToken', json.token);
+          if (json.user && json.user.id) {
+              pm.collectionVariables.set('courierId', json.user.id.toString());
+          }
+          console.log('Courier token and ID saved');
+      }
+    language: text/javascript
+order: 7000

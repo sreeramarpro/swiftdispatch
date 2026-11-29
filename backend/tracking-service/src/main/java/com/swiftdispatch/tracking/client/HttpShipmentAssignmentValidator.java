@@ -16,7 +16,7 @@ public class HttpShipmentAssignmentValidator implements ShipmentAssignmentValida
 
     public HttpShipmentAssignmentValidator(
             @Value("${services.shipment-service.url:http://localhost:8082}") String shipmentServiceUrl,
-            @Value("${services.internal-secret:swiftdispatch-internal-secret-2026}") String internalSecret) {
+            @Value("${services.internal-secret:}") String internalSecret) {
         this.restClient = RestClient.builder().baseUrl(shipmentServiceUrl).build();
         this.internalSecret = internalSecret;
     }

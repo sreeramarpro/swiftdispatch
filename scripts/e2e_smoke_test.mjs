@@ -201,8 +201,8 @@ async function run() {
     const profiles = {};
 
     for (const [key, user] of Object.entries(users)) {
-        // Customer can register publicly; privileged roles (ADMIN, COURIER) require admin authorization
-        const regHeaders = user.role !== 'CUSTOMER' ? { Authorization: `Bearer ${bootstrapAdminToken}` } : {};
+        // Accounts provisioned with bootstrapAdminToken are verified immediately
+        const regHeaders = { Authorization: `Bearer ${bootstrapAdminToken}` };
         const regRes = await request('/auth/register', {
             method: 'POST',
             headers: regHeaders,

@@ -33,42 +33,25 @@ public class Shipment {
 
     private Double weight;
 
-    private String speed;
-
-    private String pickupDate;
-
-    private String eta;
-
-    private Integer progress;
-
     private String status;
-
-    private Double routeDistanceKm;
-
-    private Double finalPrice;
-
-    private String pricingVersion;
-
-    @Column(columnDefinition = "TEXT")
-    private String fareBreakdown;
-
-    private Double pickupLatitude;
-
-    private Double pickupLongitude;
-
-    private Double deliveryLatitude;
-
-    private Double deliveryLongitude;
-
-    private Long assignedCourierId;
-
-    private String assignedCourierName;
-
-    private LocalDateTime assignedAt;
 
     private LocalDateTime createdAt;
 
-    private LocalDateTime updatedAt;
+    // City and Pricing Fields
+    private String sourceCity;
+
+    private String destinationCity;
+
+    private Double distanceKm;
+
+    private Double price;
+
+    // Agent Assignment Fields
+    private String assignedAgentEmail;
+
+    private String assignedAgentName;
+
+    private Long assignedAgentId;
 
     public Shipment() {
     }
@@ -161,68 +144,12 @@ public class Shipment {
         this.weight = weight;
     }
 
-    public String getSpeed() {
-        return speed;
-    }
-
-    public void setSpeed(String speed) {
-        this.speed = speed;
-    }
-
-    public String getPickupDate() {
-        return pickupDate;
-    }
-
-    public void setPickupDate(String pickupDate) {
-        this.pickupDate = pickupDate;
-    }
-
-    public String getEta() {
-        return eta;
-    }
-
-    public void setEta(String eta) {
-        this.eta = eta;
-    }
-
-    public Integer getProgress() {
-        return progress;
-    }
-
-    public void setProgress(Integer progress) {
-        this.progress = progress;
-    }
-
     public String getStatus() {
         return status;
     }
 
     public void setStatus(String status) {
         this.status = status;
-    }
-
-    public Long getAssignedCourierId() {
-        return assignedCourierId;
-    }
-
-    public void setAssignedCourierId(Long assignedCourierId) {
-        this.assignedCourierId = assignedCourierId;
-    }
-
-    public String getAssignedCourierName() {
-        return assignedCourierName;
-    }
-
-    public void setAssignedCourierName(String assignedCourierName) {
-        this.assignedCourierName = assignedCourierName;
-    }
-
-    public LocalDateTime getAssignedAt() {
-        return assignedAt;
-    }
-
-    public void setAssignedAt(LocalDateTime assignedAt) {
-        this.assignedAt = assignedAt;
     }
 
     public LocalDateTime getCreatedAt() {
@@ -233,75 +160,59 @@ public class Shipment {
         this.createdAt = createdAt;
     }
 
-    public LocalDateTime getUpdatedAt() {
-        return updatedAt;
+    public String getSourceCity() {
+        return sourceCity;
     }
 
-    public void setUpdatedAt(LocalDateTime updatedAt) {
-        this.updatedAt = updatedAt;
+    public void setSourceCity(String sourceCity) {
+        this.sourceCity = sourceCity;
     }
 
-    public Double getRouteDistanceKm() {
-        return routeDistanceKm;
+    public String getDestinationCity() {
+        return destinationCity;
     }
 
-    public void setRouteDistanceKm(Double routeDistanceKm) {
-        this.routeDistanceKm = routeDistanceKm;
+    public void setDestinationCity(String destinationCity) {
+        this.destinationCity = destinationCity;
     }
 
-    public Double getFinalPrice() {
-        return finalPrice;
+    public Double getDistanceKm() {
+        return distanceKm;
     }
 
-    public void setFinalPrice(Double finalPrice) {
-        this.finalPrice = finalPrice;
+    public void setDistanceKm(Double distanceKm) {
+        this.distanceKm = distanceKm;
     }
 
-    public String getPricingVersion() {
-        return pricingVersion;
+    public Double getPrice() {
+        return price;
     }
 
-    public void setPricingVersion(String pricingVersion) {
-        this.pricingVersion = pricingVersion;
+    public void setPrice(Double price) {
+        this.price = price;
     }
 
-    public String getFareBreakdown() {
-        return fareBreakdown;
+    public String getAssignedAgentEmail() {
+        return assignedAgentEmail;
     }
 
-    public void setFareBreakdown(String fareBreakdown) {
-        this.fareBreakdown = fareBreakdown;
+    public void setAssignedAgentEmail(String assignedAgentEmail) {
+        this.assignedAgentEmail = assignedAgentEmail;
     }
 
-    public Double getPickupLatitude() {
-        return pickupLatitude;
+    public String getAssignedAgentName() {
+        return assignedAgentName;
     }
 
-    public void setPickupLatitude(Double pickupLatitude) {
-        this.pickupLatitude = pickupLatitude;
+    public void setAssignedAgentName(String assignedAgentName) {
+        this.assignedAgentName = assignedAgentName;
     }
 
-    public Double getPickupLongitude() {
-        return pickupLongitude;
+    public Long getAssignedAgentId() {
+        return assignedAgentId;
     }
 
-    public void setPickupLongitude(Double pickupLongitude) {
-        this.pickupLongitude = pickupLongitude;
-    }
-
-    public Double getDeliveryLatitude() {
-        return deliveryLatitude;
-    }
-
-    public void setDeliveryLatitude(Double deliveryLatitude) {
-        this.deliveryLatitude = deliveryLatitude;
-    }
-
-    public Double getDeliveryLongitude() {
-        return deliveryLongitude;
-    }
-
-    public void setDeliveryLongitude(Double deliveryLongitude) {
-        this.deliveryLongitude = deliveryLongitude;
+    public void setAssignedAgentId(Long assignedAgentId) {
+        this.assignedAgentId = assignedAgentId;
     }
 }

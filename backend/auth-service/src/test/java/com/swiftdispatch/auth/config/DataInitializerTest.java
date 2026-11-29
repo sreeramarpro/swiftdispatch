@@ -112,4 +112,33 @@ class DataInitializerTest {
 
         verify(userRepository, never()).save(any(User.class));
     }
+
+    @Test
+    @DisplayName("Should securely update administrator password when admin exists and forceReset is true")
+    void shouldResetAdminPasswordWhenForceResetRequested() {
+        String newPassword = "NewRotatedPassword#789";
+        String encodedHash = "$2a$10$newlyEncodedHashValue";
+
+        User existingAdmin = new User();
+        existingAdmin.setId(211L);
+        existingAdmin.setEmail("admin@swiftdispatch.com");
+        existingAdmin.setRole("ADMIN");
+        existingAdmin.setName("System Administrator");
+        existingAdmin.setPassword("$2a$10$oldHash");
+
+        dataInitializer.setBootstrapConfig("admin@swiftdispatch.com", newPassword, true);
+        when(userRepository.existsByRole("ADMIN")).thenReturn(true);
+        when(userRepository.findByEmail("admin@swiftdispatch.com")).thenReturn(Optional.of(existingAdmin));
+        when(passwordEncoder.encode(newPassword)).thenReturn(encodedHash);
+
+        dataInitializer.run();
+
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(captor.capture());
+
+        User updated = captor.getValue();
+        assertThat(updated.getId()).isEqualTo(211L);
+        assertThat(updated.getEmail()).isEqualTo("admin@swiftdispatch.com");
+        assertThat(updated.getPassword()).isEqualTo(encodedHash);
+    }
 }

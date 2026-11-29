@@ -55,6 +55,24 @@ class ShipmentServiceIntegrationTest {
     }
 
     @Test
+    @DisplayName("Email Verification Gate: Unverified customer cannot create shipments")
+    void shouldRejectShipmentCreationWhenCustomerEmailUnverified() {
+        AuthenticatedUser unverifiedCustomer = new AuthenticatedUser(1003L, "unverified@example.com", "CUSTOMER", false);
+
+        CreateShipmentRequest request = new CreateShipmentRequest(
+                "Sender",
+                "Indiranagar, Bangalore",
+                "Receiver",
+                "Whitefield, Bangalore",
+                2.5
+        );
+
+        assertThatThrownBy(() -> shipmentService.createShipment(request, unverifiedCustomer))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessageContaining("Email verification required");
+    }
+
+    @Test
     @DisplayName("Scenarios 4 & 5: Book shipment, verify tracking number generation, and verify persistence in database")
     void shouldBookShipmentAndPersistInDatabase() {
         CreateShipmentRequest request = new CreateShipmentRequest(
@@ -320,40 +338,97 @@ class ShipmentServiceIntegrationTest {
     }
 
     @Test
-    @DisplayName("Pickup-Date Validation: Rejects past dates and accepts valid future dates")
+    @DisplayName("Pickup-Date Validation: Rejects past dates, accepts today and valid future dates up to 1 year, rejects dates beyond maximum and malformed inputs")
     void shouldEnforcePickupDateValidation() {
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Kolkata"));
-        LocalDate pastDate = today.minusDays(1);
-        LocalDate futureDate = today.plusDays(3);
+        LocalDate yesterday = today.minusDays(1);
+        LocalDate validFutureDate = today.plusDays(3);
+        LocalDate maxPermittedDate = today.plusYears(1);
+        LocalDate beyondMaxDate = today.plusYears(1).plusDays(1);
 
-        // Past date must be rejected with InvalidShipmentDateException
-        CreateShipmentRequest pastReq = new CreateShipmentRequest("Sender", "Mumbai", "Receiver", "Hyderabad", 1.0);
-        pastReq.setPickupDate(pastDate.toString());
-
-        assertThatThrownBy(() -> shipmentService.createShipment(pastReq, customer1))
+        // 1. Yesterday (past date) must be rejected
+        CreateShipmentRequest yesterdayReq = new CreateShipmentRequest("Sender", "Mumbai", "Receiver", "Hyderabad", 1.0);
+        yesterdayReq.setPickupDate(yesterday.toString());
+        assertThatThrownBy(() -> shipmentService.createShipment(yesterdayReq, customer1))
                 .isInstanceOf(InvalidShipmentDateException.class)
                 .hasMessageContaining("Pickup date cannot be in the past");
 
-        // Future date must be accepted
-        CreateShipmentRequest futureReq = new CreateShipmentRequest("Sender", "Mumbai", "Receiver", "Hyderabad", 1.0);
-        futureReq.setPickupDate(futureDate.toString());
+        // 2. Today must be accepted
+        CreateShipmentRequest todayReq = new CreateShipmentRequest("Sender", "Mumbai", "Receiver", "Hyderabad", 1.0);
+        todayReq.setPickupDate(today.toString());
+        ShipmentResponse todayCreated = shipmentService.createShipment(todayReq, customer1);
+        assertThat(todayCreated.getPickupDate()).isEqualTo(today.toString());
 
+        // 3. Valid near-future date must be accepted
+        CreateShipmentRequest futureReq = new CreateShipmentRequest("Sender", "Mumbai", "Receiver", "Hyderabad", 1.0);
+        futureReq.setPickupDate(validFutureDate.toString());
         ShipmentResponse created = shipmentService.createShipment(futureReq, customer1);
-        assertThat(created.getPickupDate()).isEqualTo(futureDate.toString());
+        assertThat(created.getPickupDate()).isEqualTo(validFutureDate.toString());
+
+        // 4. Maximum permitted date (exactly 1 year ahead) must be accepted
+        CreateShipmentRequest maxReq = new CreateShipmentRequest("Sender", "Mumbai", "Receiver", "Hyderabad", 1.0);
+        maxReq.setPickupDate(maxPermittedDate.toString());
+        ShipmentResponse maxCreated = shipmentService.createShipment(maxReq, customer1);
+        assertThat(maxCreated.getPickupDate()).isEqualTo(maxPermittedDate.toString());
+
+        // 5. One day beyond maximum permitted date must be rejected
+        CreateShipmentRequest beyondMaxReq = new CreateShipmentRequest("Sender", "Mumbai", "Receiver", "Hyderabad", 1.0);
+        beyondMaxReq.setPickupDate(beyondMaxDate.toString());
+        assertThatThrownBy(() -> shipmentService.createShipment(beyondMaxReq, customer1))
+                .isInstanceOf(InvalidShipmentDateException.class)
+                .hasMessageContaining("year(s) in advance");
+
+        // 6. Malformed input must be rejected
+        CreateShipmentRequest malformedReq = new CreateShipmentRequest("Sender", "Mumbai", "Receiver", "Hyderabad", 1.0);
+        malformedReq.setPickupDate("22-10-2026");
+        assertThatThrownBy(() -> shipmentService.createShipment(malformedReq, customer1))
+                .isInstanceOf(InvalidShipmentDateException.class)
+                .hasMessageContaining("Invalid pickup date format");
+
+        // 7. Far-future year 3096 must be rejected
+        CreateShipmentRequest farFutureReq = new CreateShipmentRequest("Sender", "Mumbai", "Receiver", "Hyderabad", 1.0);
+        farFutureReq.setPickupDate("3096-10-22");
+        assertThatThrownBy(() -> shipmentService.createShipment(farFutureReq, customer1))
+                .isInstanceOf(InvalidShipmentDateException.class)
+                .hasMessageContaining("year(s) in advance");
     }
 
     @Test
-    @DisplayName("Pricing Quote API: Produces accurate breakdown for speed options")
+    @DisplayName("Pricing Quote API: Produces accurate breakdown with progressive weight tiers and isolated speed multiplier")
     void shouldCalculateDynamicPricingQuote() {
-        PricingQuoteRequest standardReq = new PricingQuoteRequest("Mumbai", "Hyderabad", 5.0, "standard");
+        // Mumbai -> Hyderabad is 702.41 km
+        // Base = 50.00, Dist = 702.41 * 1.20 = 842.89 => BaseAndDistance = 892.89
+        // Weight 8.0 kg => Tier 1 (5 kg * 5.0 = 25.00) + Tier 2 (3 kg * 2.0 = 6.00) = 31.00 weight surcharge
+
+        PricingQuoteRequest standardReq = new PricingQuoteRequest("Mumbai", "Hyderabad", 8.0, "standard");
         PricingQuoteResponse standardQuote = shipmentService.calculateQuote(standardReq);
 
-        PricingQuoteRequest priorityReq = new PricingQuoteRequest("Mumbai", "Hyderabad", 5.0, "priority");
+        PricingQuoteRequest expressReq = new PricingQuoteRequest("Mumbai", "Hyderabad", 8.0, "express");
+        PricingQuoteResponse expressQuote = shipmentService.calculateQuote(expressReq);
+
+        PricingQuoteRequest priorityReq = new PricingQuoteRequest("Mumbai", "Hyderabad", 8.0, "priority");
         PricingQuoteResponse priorityQuote = shipmentService.calculateQuote(priorityReq);
 
         assertThat(standardQuote.getRouteDistanceKm()).isEqualTo(702.41);
+        assertThat(expressQuote.getRouteDistanceKm()).isEqualTo(702.41);
         assertThat(priorityQuote.getRouteDistanceKm()).isEqualTo(702.41);
-        // Priority multiplier (2.0) should result in higher fare than standard (1.0)
-        assertThat(priorityQuote.getFinalPrice()).isGreaterThan(standardQuote.getFinalPrice());
+
+        // Verify progressive weight tier breakdown
+        assertThat(standardQuote.getFareBreakdown().getWeightTier1Kg()).isEqualTo(5.0);
+        assertThat(standardQuote.getFareBreakdown().getWeightTier1Charge()).isEqualTo(25.00);
+        assertThat(standardQuote.getFareBreakdown().getWeightTier2Kg()).isEqualTo(3.0);
+        assertThat(standardQuote.getFareBreakdown().getWeightTier2Charge()).isEqualTo(6.00);
+        assertThat(standardQuote.getFareBreakdown().getWeightSurcharge()).isEqualTo(31.00);
+
+        // Weight surcharge is identical across all delivery speeds (unmultiplied)
+        assertThat(expressQuote.getFareBreakdown().getWeightSurcharge()).isEqualTo(31.00);
+        assertThat(priorityQuote.getFareBreakdown().getWeightSurcharge()).isEqualTo(31.00);
+
+        // Standard: 892.89 * 1.0 + 31.00 = 923.89
+        assertThat(standardQuote.getFinalPrice()).isEqualTo(923.89);
+        // Express: 892.89 * 1.5 + 31.00 = 1339.34 + 31.00 = 1370.34
+        assertThat(expressQuote.getFinalPrice()).isEqualTo(1370.34);
+        // Priority: 892.89 * 2.0 + 31.00 = 1785.78 + 31.00 = 1816.78
+        assertThat(priorityQuote.getFinalPrice()).isEqualTo(1816.78);
     }
 }

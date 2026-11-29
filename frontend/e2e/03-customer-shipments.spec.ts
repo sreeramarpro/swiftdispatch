@@ -92,7 +92,31 @@ test.describe("03 — Customer Shipment Lifecycle & Booking", () => {
     await expect(page.locator("text=702.41 km").first()).toBeVisible({ timeout: 10000 })
     await expect(page.locator("text=Fare Breakdown")).toBeVisible()
     await expect(page.locator("text=Verified Road Price")).toBeVisible()
+    await expect(page.locator("text=Authoritative Formula")).toBeVisible()
+    await expect(page.locator("text=First 5 kg (@ ₹5/kg)")).toBeVisible()
 
     await captureScreenshot("03_route_pricing_breakdown")
+  })
+
+  test("rejects pickup dates beyond 1 year (e.g. 3096-10-22) with inline error and disabled submission", async ({
+    page,
+    captureScreenshot,
+  }) => {
+    await createAndLoginUser(page, "CUSTOMER", "future_date_cust")
+
+    await page.goto("/book")
+    await page.waitForLoadState("networkidle")
+
+    // Fill far-future date
+    await page.fill('input[type="date"]', "3096-10-22")
+
+    // Expect inline error and disabled submit button
+    await expect(
+      page.locator("text=Pickup date cannot be more than 1 year in advance")
+    ).toBeVisible()
+    const submitBtn = page.getByRole("button", { name: /confirm booking/i })
+    await expect(submitBtn).toBeDisabled()
+
+    await captureScreenshot("03_far_future_date_rejected")
   })
 })

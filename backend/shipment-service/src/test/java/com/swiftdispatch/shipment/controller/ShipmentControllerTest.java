@@ -271,7 +271,7 @@ class ShipmentControllerTest {
 
         // Internal assignment lookup with valid internal secret returns assigned details
         mockMvc.perform(get("/shipments/internal/assignment/" + trackingNumber)
-                        .header("X-Internal-Secret", "swiftdispatch-internal-secret-2026"))
+                        .header("X-Internal-Secret", "mock-test-internal-service-secret"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.trackingNumber").value(trackingNumber))
                 .andExpect(jsonPath("$.exists").value(true))
@@ -353,6 +353,10 @@ class ShipmentControllerTest {
                 .andExpect(jsonPath("$.fareBreakdown.distanceKm").value(702.41))
                 .andExpect(jsonPath("$.fareBreakdown.speed").value("express"))
                 .andExpect(jsonPath("$.fareBreakdown.speedMultiplier").value(1.5))
+                .andExpect(jsonPath("$.fareBreakdown.weightTier1Kg").value(3.0))
+                .andExpect(jsonPath("$.fareBreakdown.weightTier1Charge").value(15.0))
+                .andExpect(jsonPath("$.fareBreakdown.weightSurcharge").value(15.0))
+                .andExpect(jsonPath("$.fareBreakdown.formula").isString())
                 .andExpect(jsonPath("$.currency").value("INR"));
     }
 
@@ -370,6 +374,39 @@ class ShipmentControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message", containsString("past")));
+    }
+
+    @Test
+    @DisplayName("Should reject pickup date beyond 1 year (far-future) with 400 Bad Request")
+    void shouldRejectFarFuturePickupDateWithBadRequest() throws Exception {
+        CreateShipmentRequest req = new CreateShipmentRequest(
+                "Sender Name", "Mumbai", "Receiver Name", "Hyderabad", 2.0);
+        req.setPickupDate("3096-10-22"); // Far future year
+
+        mockMvc.perform(post("/shipments")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerTokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message", containsString("year(s) in advance")));
+    }
+
+    @Test
+    @DisplayName("Should reject pickup date one day beyond maximum permitted with 400 Bad Request")
+    void shouldRejectDateOneDayBeyondMaxWithBadRequest() throws Exception {
+        LocalDate beyondMax = LocalDate.now(ZoneId.of("Asia/Kolkata")).plusYears(1).plusDays(1);
+        CreateShipmentRequest req = new CreateShipmentRequest(
+                "Sender Name", "Mumbai", "Receiver Name", "Hyderabad", 2.0);
+        req.setPickupDate(beyondMax.toString());
+
+        mockMvc.perform(post("/shipments")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + customerTokenA)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.message", containsString("year(s) in advance")));
     }
 
     @Test

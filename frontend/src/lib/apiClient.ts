@@ -1,6 +1,6 @@
 import type { ApiError } from "../types/api"
 
-const DEFAULT_BASE_URL = "http://localhost:8080/api"
+const DEFAULT_BASE_URL = "/api"
 const DEFAULT_TIMEOUT_MS = 15000
 
 export class ApiClientError extends Error {

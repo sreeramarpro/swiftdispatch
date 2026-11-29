@@ -1,0 +1,19 @@
+$kind: http-request
+description: Queries the local test SMTP inspection API on port 1026 to extract the generated verification token.
+url: "{{mailServerUrl}}/emails/latest"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Email captured by test SMTP server', function () {
+          pm.response.to.have.status(200);
+      });
+      const email = pm.response.json();
+      if (email && email.token) {
+          pm.collectionVariables.set('verificationToken', email.token);
+          console.log('Verification token captured:', email.token);
+      } else {
+          console.warn('No token found in latest email');
+      }
+    language: text/javascript
+order: 3000

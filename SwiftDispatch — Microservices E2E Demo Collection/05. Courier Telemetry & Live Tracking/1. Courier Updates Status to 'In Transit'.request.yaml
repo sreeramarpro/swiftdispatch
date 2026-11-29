@@ -1,0 +1,25 @@
+$kind: http-request
+description: Authorized courier posts GPS update and advances status to In Transit. Broadcasts to WebSocket.
+url: "{{baseUrl}}/tracking/update"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{courierToken}}
+body:
+  type: text
+  content: |-
+    {
+      "trackingNumber": "{{trackingNumber}}",
+      "latitude": 19.0760,
+      "longitude": 72.8777,
+      "location": "Mumbai Sorting Hub",
+      "status": "In Transit"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Tracking update accepted with 200 or 201', function () {
+          pm.expect([200, 201]).to.include(pm.response.code);
+      });
+    language: text/javascript
+order: 1000

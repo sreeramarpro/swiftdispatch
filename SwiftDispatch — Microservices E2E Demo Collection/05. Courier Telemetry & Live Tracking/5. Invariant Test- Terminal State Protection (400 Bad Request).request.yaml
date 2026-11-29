@@ -1,0 +1,26 @@
+$kind: http-request
+name: "5. Invariant Test: Terminal State Protection (400 Bad Request)"
+description: "Demonstrates terminal state protection invariant in tracking service: Once Delivered, no further status updates are accepted."
+url: "{{baseUrl}}/tracking/update"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{courierToken}}
+body:
+  type: text
+  content: |-
+    {
+      "trackingNumber": "{{trackingNumber}}",
+      "latitude": 17.3850,
+      "longitude": 78.4867,
+      "location": "Post-Delivery Attempt",
+      "status": "In Transit"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Further update on Delivered shipment rejected with 400 Bad Request', function () {
+          pm.response.to.have.status(400);
+      });
+    language: text/javascript
+order: 5000

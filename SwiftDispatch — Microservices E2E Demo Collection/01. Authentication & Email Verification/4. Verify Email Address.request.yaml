@@ -1,0 +1,14 @@
+$kind: http-request
+description: Consumes the single-use verification token to unlock customer privileges.
+url: "{{baseUrl}}/auth/verify-email?token={{verificationToken}}"
+method: POST
+queryParams:
+  token: "{{verificationToken}}"
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Email verified successfully', function () {
+          pm.response.to.have.status(200);
+      });
+    language: text/javascript
+order: 4000

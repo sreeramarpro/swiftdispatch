@@ -1,0 +1,20 @@
+$kind: http-request
+description: Public unauthenticated endpoint used by recipients to track their consignment.
+url: "{{baseUrl}}/tracking/public/{{trackingNumber}}"
+method: GET
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Public tracking succeeds with 200 OK', function () {
+          pm.response.to.have.status(200);
+      });
+      const json = pm.response.json();
+      pm.test('Status is In Transit', function () {
+          pm.expect(json.status).to.eql('In Transit');
+      });
+      pm.test('Zero customer PII leakage', function () {
+          pm.expect(json.customerEmail).to.be.undefined;
+          pm.expect(json.senderPhone).to.be.undefined;
+      });
+    language: text/javascript
+order: 2000

@@ -1,0 +1,32 @@
+$kind: http-request
+description: Calculates authoritative road-distance (702.41 km) and tiered weight fare breakdown.
+url: "{{baseUrl}}/shipments/quote"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{customerToken}}
+body:
+  type: text
+  content: |-
+    {
+      "pickupAddress": "Mumbai",
+      "deliveryAddress": "Hyderabad",
+      "weight": 8.5,
+      "speed": "standard"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status is 200 OK', function () {
+          pm.response.to.have.status(200);
+      });
+      const json = pm.response.json();
+      pm.test('Verified Road Route Distance is 702.41 km', function () {
+          pm.expect(json.routeDistanceKm).to.eql(702.41);
+      });
+      pm.test('Contains complete mathematical fare breakdown', function () {
+          pm.expect(json.fareBreakdown).to.be.an('object');
+          pm.expect(json.finalPrice).to.be.above(0);
+      });
+    language: text/javascript
+order: 1000

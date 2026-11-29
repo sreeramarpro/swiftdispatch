@@ -1,0 +1,26 @@
+$kind: http-request
+description: Authenticates the verified customer and stores customerToken.
+url: "{{baseUrl}}/auth/login"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "email": "{{customerEmail}}",
+      "password": "{{customerPassword}}"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Customer logged in successfully', function () {
+          pm.response.to.have.status(200);
+      });
+      const json = pm.response.json();
+      if (json.token) {
+          pm.collectionVariables.set('customerToken', json.token);
+          console.log('Customer token saved');
+      }
+    language: text/javascript
+order: 5000

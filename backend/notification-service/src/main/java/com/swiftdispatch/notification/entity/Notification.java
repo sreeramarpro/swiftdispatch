@@ -16,8 +16,6 @@ public class Notification {
 
     private String trackingNumber;
 
-    private String title;
-
     private String message;
 
     private String type;
@@ -49,16 +47,10 @@ public class Notification {
         return trackingNumber;
     }
 
-    public void setTrackingNumber(String trackingNumber) {
+    public void setTrackingNumber(
+            String trackingNumber) {
+
         this.trackingNumber = trackingNumber;
-    }
-
-    public String getTitle() {
-        return title;
-    }
-
-    public void setTitle(String title) {
-        this.title = title;
     }
 
     public String getMessage() {
@@ -81,7 +73,9 @@ public class Notification {
         return readStatus;
     }
 
-    public void setReadStatus(boolean readStatus) {
+    public void setReadStatus(
+            boolean readStatus) {
+
         this.readStatus = readStatus;
     }
 
@@ -89,7 +83,9 @@ public class Notification {
         return createdAt;
     }
 
-    public void setCreatedAt(LocalDateTime createdAt) {
+    public void setCreatedAt(
+            LocalDateTime createdAt) {
+
         this.createdAt = createdAt;
     }
 }

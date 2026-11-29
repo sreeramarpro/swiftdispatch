@@ -1,0 +1,23 @@
+$kind: http-request
+name: "3. Security Test: Customer Cannot Assign Courier (403)"
+description: "Verifies RBAC: Non-admin users are rejected when attempting courier assignment."
+url: "{{baseUrl}}/shipments/{{shipmentId}}/assign"
+method: PATCH
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{customerToken}}
+body:
+  type: text
+  content: |-
+    {
+      "courierId": {{courierId}},
+      "courierName": "Courier Alpha"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Customer assignment attempt rejected with 403 Forbidden', function () {
+          pm.response.to.have.status(403);
+      });
+    language: text/javascript
+order: 3000

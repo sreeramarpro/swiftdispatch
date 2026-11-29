@@ -1,0 +1,28 @@
+$kind: http-request
+description: Registers a courier user.
+url: "{{baseUrl}}/auth/register"
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: text
+  content: |-
+    {
+      "name": "Courier Alpha",
+      "email": "{{courierEmail}}",
+      "password": "{{courierPassword}}",
+      "role": "COURIER"
+    }
+scripts:
+  - type: beforeRequest
+    code: |-
+      const unique = Date.now().toString().slice(-5);
+      pm.collectionVariables.set('courierEmail', `courier.${unique}@swiftdispatch.com`);
+    language: text/javascript
+  - type: afterResponse
+    code: |-
+      pm.test('Courier registered or already exists', function () {
+          pm.expect([200, 201]).to.include(pm.response.code);
+      });
+    language: text/javascript
+order: 6000

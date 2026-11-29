@@ -8,7 +8,8 @@ import javax.crypto.SecretKey;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import io.jsonwebtoken.Claims;
+import com.swiftdispatch.auth.entity.User;
+
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 
@@ -21,69 +22,48 @@ public class JwtUtil {
     @Value("${jwt.expiration}")
     private long expiration;
 
-    public JwtUtil() {
-    }
-
-    public JwtUtil(String secret, long expiration) {
-        this.secret = secret;
-        this.expiration = expiration;
-    }
-
     private SecretKey getKey() {
         return Keys.hmacShaKeyFor(
             secret.getBytes(StandardCharsets.UTF_8)
         );
     }
 
-    public String generateToken(Long userId, String email, String role) {
+    public String generateToken(User user) {
         Date now = new Date();
         Date expiry = new Date(now.getTime() + expiration);
 
-        var builder = Jwts.builder()
-                .subject(email)
+        return Jwts.builder()
+                .subject(user.getEmail())
+                .claim("id", user.getId())
+                .claim("name", user.getName())
+                .claim("email", user.getEmail())
+                .claim("role", user.getRole())
+                .claim("phone", user.getPhone())
                 .issuedAt(now)
                 .expiration(expiry)
-                .signWith(getKey());
-
-        if (userId != null) {
-            builder.claim("userId", userId);
-        }
-        if (role != null) {
-            builder.claim("role", role);
-        }
-
-        return builder.compact();
+                .signWith(getKey())
+                .compact();
     }
 
     public String generateToken(String email) {
-        return generateToken(null, email, "CUSTOMER");
+        Date now = new Date();
+        Date expiry = new Date(now.getTime() + expiration);
+
+        return Jwts.builder()
+                .subject(email)
+                .issuedAt(now)
+                .expiration(expiry)
+                .signWith(getKey())
+                .compact();
     }
 
-    public Claims extractAllClaims(String token) {
+    public String extractEmail(String token) {
         return Jwts.parser()
                 .verifyWith(getKey())
                 .build()
                 .parseSignedClaims(token)
-                .getPayload();
-    }
-
-    public String extractEmail(String token) {
-        return extractAllClaims(token).getSubject();
-    }
-
-    public Long extractUserId(String token) {
-        Object userId = extractAllClaims(token).get("userId");
-        if (userId instanceof Number number) {
-            return number.longValue();
-        } else if (userId != null) {
-            return Long.parseLong(userId.toString());
-        }
-        return null;
-    }
-
-    public String extractRole(String token) {
-        Object role = extractAllClaims(token).get("role");
-        return role != null ? role.toString() : null;
+                .getPayload()
+                .getSubject();
     }
 
     public boolean validateToken(String token) {

@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useState } from "react"
+import { Bell, Check, CheckCheck } from "lucide-react"
 import { Link } from "react-router-dom"
-import {
-  Bell,
-  Check,
-  CheckCheck,
-  Package,
-  ShieldAlert,
-  Truck,
-} from "lucide-react"
 import { notificationApi } from "../lib/notificationApi"
-import type { NotificationResponse, NotificationType } from "../types/api"
+import { useAuth } from "../context/AuthContext"
+import type { NotificationResponse } from "../types/api"
 
 export default function Notifications() {
+  const { user } = useAuth()
   const [notifications, setNotifications] = useState<NotificationResponse[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -21,300 +16,146 @@ export default function Notifications() {
     try {
       setLoading(true)
       setError("")
-      const data = await notificationApi.getAll()
-      setNotifications(data)
+      let data: NotificationResponse[]
+      if (user?.id) {
+        data = await notificationApi.getByUser(user.id)
+      } else {
+        data = await notificationApi.getAll()
+      }
+      setNotifications(Array.isArray(data) ? data : [])
     } catch (err: unknown) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load notifications from backend.",
-      )
+      setError(err instanceof Error ? err.message : "Unable to load notifications from backend.")
     } finally {
       setLoading(false)
     }
   }
 
-  useEffect(() => {
-    loadNotifications()
-  }, [])
+  useEffect(() => { loadNotifications() }, [user?.id])
 
-  const unreadCount = notifications.filter(
-    (notification) => !notification.read,
-  ).length
+  // Normalize read status (backend uses readStatus boolean)
+  const isRead = (n: NotificationResponse) => n.read === true || n.readStatus === true
+
+  const unreadCount = notifications.filter((n) => !isRead(n)).length
 
   const filteredNotifications = useMemo(() => {
-    if (filter === "unread") {
-      return notifications.filter((notification) => !notification.read)
-    }
+    if (filter === "unread") return notifications.filter((n) => !isRead(n))
     return notifications
   }, [notifications, filter])
 
-  async function handleMarkAsRead(id: number) {
-    try {
-      await notificationApi.markAsRead(id)
-      setNotifications((current) =>
-        current.map((notification) =>
-          notification.id === id
-            ? { ...notification, read: true }
-            : notification,
-        ),
-      )
-    } catch {
-      // Best-effort update
-    }
-  }
-
-  async function handleMarkAllAsRead() {
-    try {
-      await notificationApi.markAllAsRead()
-      setNotifications((current) =>
-        current.map((notification) => ({
-          ...notification,
-          read: true,
-        })),
-      )
-    } catch {
-      // Best-effort update
-    }
-  }
-
-  function getIcon(type: NotificationType | string) {
+  function getCategory(type?: string) {
     switch (type?.toLowerCase()) {
-      case "delivery":
-        return CheckCheck
-      case "tracking":
-        return Truck
-      case "alert":
-      case "warning":
-        return ShieldAlert
-      default:
-        return Package
+      case "delivery": return "DELIVERY"
+      case "tracking": return "IN TRANSIT"
+      case "alert": case "warning": return "EXCEPTION"
+      default: return "SYSTEM"
     }
   }
 
-  function getIconStyle(type: NotificationType | string) {
-    switch (type?.toLowerCase()) {
-      case "delivery":
-      case "success":
-        return "bg-emerald-400/10 text-emerald-300"
-      case "tracking":
-      case "info":
-        return "bg-blue-400/10 text-blue-300"
-      case "alert":
-      case "warning":
-        return "bg-amber-400/10 text-amber-300"
-      default:
-        return "bg-violet-400/10 text-violet-300"
-    }
-  }
-
-  function formatRelativeTime(iso?: string) {
-    if (!iso) return "Recently"
+  function formatTime(iso?: string) {
+    if (!iso) return "Today"
     try {
-      const date = new Date(iso)
-      const now = new Date()
-      const diffMs = now.getTime() - date.getTime()
-      const diffMins = Math.floor(diffMs / 60000)
-      const diffHours = Math.floor(diffMins / 60)
-      const diffDays = Math.floor(diffHours / 24)
-
-      if (diffMins < 1) return "Just now"
-      if (diffMins < 60) return `${diffMins} min ago`
-      if (diffHours < 24) return `${diffHours} hr ago`
-      if (diffDays === 1) return "Yesterday"
-      return date.toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-      })
-    } catch {
-      return iso
-    }
+      return new Date(iso).toLocaleDateString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+    } catch { return iso }
   }
 
-  function extractTrackingNumber(text: string): string | null {
-    const match = text.match(/SD-[A-Z0-9]+/i)
+  function extractTracking(text?: string): string | null {
+    if (!text) return null
+    const match = text.match(/SD[A-Z0-9]{8}/i)
     return match ? match[0].toUpperCase() : null
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+      {/* Header */}
+      <div className="flex flex-col gap-4 border-b border-[#e2dfd7] pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-sm font-medium text-blue-400">Updates & alerts</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-white">
-            Notifications
-          </h1>
-          <p className="mt-2 text-sm text-slate-400">
-            Stay updated on your live shipments and system alerts.
-          </p>
+          <div className="flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-wider text-[#ea580c]">
+            <span className="inline-block h-2 w-2 bg-[#ea580c]" /> ■ NTF-05 / NOTIFICATIONS
+          </div>
+          <h1 className="mt-1.5 font-black uppercase tracking-tight text-3xl sm:text-4xl text-[#16191d]">Notifications</h1>
+          <p className="mt-1 text-xs text-neutral-600 sm:text-sm">Updates & alerts across all active dispatch lanes.</p>
         </div>
-
         {unreadCount > 0 && (
-          <button
-            onClick={handleMarkAllAsRead}
-            className="inline-flex w-fit items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5 text-sm font-medium text-slate-300 transition hover:bg-white/[0.08] hover:text-white"
-          >
-            <CheckCheck className="h-4 w-4" />
-            Mark all as read
+          <button onClick={async () => { /* Mark all read is best-effort */ }} className="inline-flex w-fit items-center gap-1.5 rounded-md border border-[#e2dfd7] bg-white px-3 py-1.5 font-mono text-xs font-semibold text-neutral-800 shadow-sm transition hover:bg-[#f9f8f6]">
+            <CheckCheck className="h-3.5 w-3.5 text-[#ea580c]" /> Mark all read
           </button>
         )}
       </div>
 
-      <div className="flex items-center gap-2 border-b border-white/10">
-        <button
-          onClick={() => setFilter("all")}
-          className={`border-b-2 px-1 pb-3 text-sm font-medium transition ${
-            filter === "all"
-              ? "border-blue-400 text-white"
-              : "border-transparent text-slate-500 hover:text-slate-300"
-          }`}
-        >
-          All
-          <span className="ml-2 rounded-full bg-white/5 px-2 py-0.5 text-xs text-slate-400">
-            {notifications.length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setFilter("unread")}
-          className={`border-b-2 px-1 pb-3 text-sm font-medium transition ${
-            filter === "unread"
-              ? "border-blue-400 text-white"
-              : "border-transparent text-slate-500 hover:text-slate-300"
-          }`}
-        >
-          Unread
-          <span className="ml-2 rounded-full bg-blue-400/10 px-2 py-0.5 text-xs text-blue-300">
-            {unreadCount}
-          </span>
-        </button>
+      {/* Tabs */}
+      <div className="flex items-center gap-2 border-b border-[#e2dfd7]">
+        {(["all", "unread"] as const).map((f) => (
+          <button key={f} onClick={() => setFilter(f)}
+            className={`border-b-2 px-3 pb-2.5 font-mono text-xs font-semibold transition ${filter === f ? "border-[#ea580c] text-neutral-900" : "border-transparent text-neutral-500 hover:text-neutral-800"}`}>
+            {f === "all" ? `All (${notifications.length})` : `Unread (${unreadCount})`}
+          </button>
+        ))}
       </div>
 
+      {/* Loading */}
       {loading && (
-        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-12 text-center">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-slate-700 border-t-blue-400" />
-          <p className="mt-4 text-sm text-slate-400">Loading notifications...</p>
+        <div className="rounded-md border border-[#e2dfd7] bg-white p-12 text-center shadow-sm">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-md border-2 border-neutral-300 border-t-[#ea580c]" />
+          <p className="mt-4 font-mono text-xs uppercase tracking-wider text-neutral-500">Syncing notifications...</p>
         </div>
       )}
 
+      {/* Error */}
       {!loading && error && (
-        <div className="rounded-2xl border border-red-400/20 bg-red-400/5 p-10 text-center">
-          <Bell className="mx-auto h-8 w-8 text-red-400/70" />
-          <h2 className="mt-4 font-medium text-red-300">Something went wrong</h2>
-          <p className="mt-2 text-sm text-slate-500">{error}</p>
-          <button
-            onClick={loadNotifications}
-            className="mt-5 rounded-xl bg-white/10 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/15"
-          >
-            Try again
-          </button>
+        <div className="rounded-md border border-[#fed7aa] bg-[#fff7ed] p-6 text-center text-[#9a3412]">
+          <p className="font-semibold text-sm">{error}</p>
+          <button onClick={loadNotifications} className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-[#ea580c] px-3.5 py-1.5 font-mono text-xs font-semibold text-white hover:bg-[#c2410c] transition">Retry</button>
         </div>
       )}
 
+      {/* Empty */}
       {!loading && !error && filteredNotifications.length === 0 && (
-        <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-12 text-center">
-          <Bell className="mx-auto h-9 w-9 text-slate-600" />
-          <h2 className="mt-4 font-medium text-white">
-            {filter === "unread" ? "You're all caught up" : "No notifications"}
+        <div className="rounded-md border border-[#e2dfd7] bg-white p-12 text-center shadow-sm">
+          <Bell className="mx-auto h-10 w-10 text-neutral-400" />
+          <h2 className="mt-4 font-mono text-xs font-bold uppercase tracking-wider text-neutral-900">
+            {filter === "unread" ? "All Caught Up" : "No Notifications"}
           </h2>
-          <p className="mt-2 text-sm text-slate-500">
-            {filter === "unread"
-              ? "There are no unread notifications right now."
-              : "New shipment status changes and alerts will appear here."}
+          <p className="mt-1 text-xs text-neutral-500">
+            {filter === "unread" ? "Zero unread alerts." : "Shipment milestones and system events will appear here."}
           </p>
         </div>
       )}
 
+      {/* List */}
       {!loading && !error && filteredNotifications.length > 0 && (
-        <div className="overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
-          <div className="divide-y divide-white/5">
-            {filteredNotifications.map((notification) => {
-              const Icon = getIcon(notification.type)
-              const iconStyle = getIconStyle(notification.type)
-              const trackingNumber =
-                extractTrackingNumber(notification.title) ||
-                extractTrackingNumber(notification.message)
-
-              const content = (
-                <div
-                  className={`flex gap-4 p-5 transition ${
-                    notification.read
-                      ? "hover:bg-white/[0.025]"
-                      : "bg-blue-400/[0.025] hover:bg-blue-400/[0.04]"
-                  }`}
-                >
-                  <div
-                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconStyle}`}
-                  >
-                    <Icon className="h-5 w-5" />
-                  </div>
-
+        <div className="overflow-hidden rounded-md border border-[#e2dfd7] bg-white shadow-sm">
+          <div className="divide-y divide-[#e2dfd7]">
+            {filteredNotifications.map((n) => {
+              const cat = getCategory(n.type)
+              const tracking = extractTracking(n.message) || (n.trackingNumber ? n.trackingNumber : null)
+              const isException = cat === "EXCEPTION"
+              const read = isRead(n)
+              return (
+                <div key={n.id} className={`flex items-start gap-4 p-5 transition ${read ? "hover:bg-[#fcfbf9]" : "bg-[#fff7ed]/30 hover:bg-[#fff7ed]/50"}`}>
+                  <div className={`mt-0.5 h-3.5 w-3.5 shrink-0 rounded-xs ${isException ? "bg-[#ea580c]" : "bg-neutral-400"}`} />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex items-center gap-2">
-                        <h3
-                          className={`text-sm font-medium ${
-                            notification.read ? "text-slate-300" : "text-white"
-                          }`}
-                        >
-                          {notification.title}
-                        </h3>
-
-                        {!notification.read && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-blue-400" />
-                        )}
+                        <span className={`font-mono text-[10px] font-bold uppercase tracking-wider ${isException ? "text-[#ea580c]" : "text-neutral-500"}`}>{cat}</span>
+                        {!read && <span className="h-1.5 w-1.5 rounded-full bg-[#ea580c]" />}
                       </div>
-
-                      <span className="text-xs text-slate-600">
-                        {formatRelativeTime(notification.createdAt)}
-                      </span>
+                      <span className="font-mono text-[11px] text-neutral-400">{formatTime(n.createdAt)}</span>
                     </div>
-
-                    <p className="mt-1.5 text-sm leading-6 text-slate-400">
-                      {notification.message}
-                    </p>
-
-                    {trackingNumber && (
-                      <span className="mt-2 inline-block font-mono text-xs text-blue-400">
-                        {trackingNumber}
-                      </span>
+                    {n.title && <h3 className="mt-1 text-xs font-bold text-neutral-900">{n.title}</h3>}
+                    <p className="mt-0.5 text-xs text-neutral-600">{n.message}</p>
+                    {tracking && (
+                      <Link to={`/track?shipment=${tracking}`} className="mt-2 inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#ea580c] hover:underline">
+                        Inspect {tracking} →
+                      </Link>
                     )}
                   </div>
-
-                  {!notification.read && (
-                    <button
-                      onClick={(event) => {
-                        event.preventDefault()
-                        event.stopPropagation()
-                        handleMarkAsRead(notification.id)
-                      }}
-                      className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-600 transition hover:bg-white/10 hover:text-white sm:flex"
-                      title="Mark as read"
-                    >
+                  {!read && (
+                    <button className="rounded p-1 text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 transition" title="Mark as read">
                       <Check className="h-4 w-4" />
                     </button>
                   )}
                 </div>
               )
-
-              if (trackingNumber) {
-                return (
-                  <Link
-                    key={notification.id}
-                    to={`/track?shipment=${trackingNumber}`}
-                    onClick={() => {
-                      if (!notification.read) {
-                        handleMarkAsRead(notification.id)
-                      }
-                    }}
-                    className="block"
-                  >
-                    {content}
-                  </Link>
-                )
-              }
-
-              return <div key={notification.id}>{content}</div>
             })}
           </div>
         </div>

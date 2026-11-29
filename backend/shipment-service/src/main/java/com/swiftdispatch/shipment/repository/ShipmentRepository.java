@@ -11,7 +11,7 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Long> {
 
 	Optional<Shipment> findByTrackingNumber(String trackingNumber);
 
-	List<Shipment> findByCustomerIdOrderByCreatedAtDesc(Long customerId);
+	List<Shipment> findByAssignedAgentEmail(String assignedAgentEmail);
 
-	List<Shipment> findByAssignedCourierIdOrderByCreatedAtDesc(Long assignedCourierId);
+	List<Shipment> findByCustomerId(Long customerId);
 }

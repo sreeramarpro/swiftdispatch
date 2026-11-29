@@ -1,0 +1,18 @@
+$kind: collection
+description: Full end-to-end Postman collection for demonstrating SwiftDispatch microservices architecture (Eureka, API Gateway, Auth, Shipment, Tracking, Notification). Covers JWT authentication, email verification, dynamic route pricing, shipment lifecycle, role-based access control (RBAC), live telemetry updates, terminal-state protection, and notification center.
+variables:
+  baseUrl: http://localhost:8080/api
+  mailServerUrl: http://localhost:1026
+  adminEmail: admin@swiftdispatch.com
+  adminPassword: AdminPassword123!
+  customerEmail: customer.demo@swiftdispatch.com
+  customerPassword: CustomerPassword123!
+  courierEmail: courier.demo@swiftdispatch.com
+  courierPassword: CourierPassword123!
+  adminToken: ""
+  customerToken: ""
+  courierToken: ""
+  courierId: ""
+  shipmentId: ""
+  trackingNumber: ""
+  verificationToken: ""

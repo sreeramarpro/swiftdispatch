@@ -1,0 +1,38 @@
+$kind: http-request
+description: Creates a shipment. Automatically extracts and stores shipmentId and trackingNumber.
+url: "{{baseUrl}}/shipments"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{customerToken}}
+body:
+  type: text
+  content: |-
+    {
+      "senderName": "Alice Customer",
+      "senderPhone": "+91 98765 43210",
+      "pickupAddress": "Mumbai",
+      "receiverName": "Bob Recipient",
+      "receiverPhone": "+91 98765 12345",
+      "deliveryAddress": "Hyderabad",
+      "packageDescription": "Industrial machinery spare components",
+      "weight": 8.5,
+      "speed": "standard",
+      "pickupDate": "2026-11-01"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Shipment created with 200 or 201', function () {
+          pm.expect([200, 201]).to.include(pm.response.code);
+      });
+      const json = pm.response.json();
+      if (json.id) {
+          pm.collectionVariables.set('shipmentId', json.id.toString());
+      }
+      if (json.trackingNumber) {
+          pm.collectionVariables.set('trackingNumber', json.trackingNumber);
+          console.log('Booked shipment:', json.trackingNumber, 'ID:', json.id);
+      }
+    language: text/javascript
+order: 1000

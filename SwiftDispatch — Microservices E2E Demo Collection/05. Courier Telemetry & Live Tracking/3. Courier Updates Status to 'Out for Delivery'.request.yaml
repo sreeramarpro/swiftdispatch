@@ -1,0 +1,25 @@
+$kind: http-request
+description: Courier updates status to Out for Delivery.
+url: "{{baseUrl}}/tracking/update"
+method: POST
+headers:
+  Content-Type: application/json
+  Authorization: Bearer {{courierToken}}
+body:
+  type: text
+  content: |-
+    {
+      "trackingNumber": "{{trackingNumber}}",
+      "latitude": 17.3850,
+      "longitude": 78.4867,
+      "location": "Hyderabad Local Depot",
+      "status": "Out for Delivery"
+    }
+scripts:
+  - type: afterResponse
+    code: |-
+      pm.test('Status updated to Out for Delivery', function () {
+          pm.expect([200, 201]).to.include(pm.response.code);
+      });
+    language: text/javascript
+order: 3000
